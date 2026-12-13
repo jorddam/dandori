@@ -24,6 +24,16 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 - `npm test`, `npm run check` and `npm run build` must pass before a push to `main`; the deploy workflow runs all three.
 - Comments say why, in plain words.
 
+## Where things are
+
+- `src/lib/`: no screens. `parse.ts` (quick add and date phrases), `recurrence.ts` (repeat engine), `merge.ts` + `hlc.ts` (change records and their stamps), `order.ts` (list positions), `db.ts` (IndexedDB), `store.svelte.ts` (all data and every action; edits go through `commit`), `queries.ts` (the lists pages show), `ui.svelte.ts` (route, open sheets, per-device settings).
+- `src/components/` and `src/views/`: Svelte 5 components. Sheets are stacked layers opened by setting a field on `ui`.
+- Every edit is already recorded as a change record in the `ops` store, so phase 2 only has to send and receive them.
+
+## State of the build
+
+- Phase 1 is built and published. Not yet done from its list: drag to reorder and drag between days (reordering is by the Order buttons in a task and the section menu). Not yet tried on a real iPhone or iPad.
+
 ## Phases
 
 1. Core app on one device. 2. Sync, Todoist import, Claude access. 3. Pro parity and switch-over from Todoist. 4. Media integrations and the 今日 panel, long-press add for books and videos. 5. Extras.

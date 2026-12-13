@@ -22,4 +22,6 @@ npm run build    # what gets published
 
 ## Status
 
-Set up, with the build and publishing in place. The task app itself is built in five phases: core app, sync, Todoist Pro parity, media integrations, extras.
+Phase 1 of 5 is built: tasks, sub-tasks, projects, sections, labels, priorities, quick add with natural-language dates and repeats, Inbox, Today, Upcoming, search, undo, and offline use, all on one device. Tasks are stored in the browser only until sync (phase 2) is built; Settings can save and restore a backup file.
+
+Still to come: sync between devices, Todoist import, filters, board and calendar layouts, and the links to Gyokan and Kikitori.

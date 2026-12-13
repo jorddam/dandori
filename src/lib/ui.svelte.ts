@@ -1,0 +1,69 @@
+// What is on screen: the current page, which sheets are open, and the few settings kept per device.
+import type { Due, Id } from './types'
+import { today as todayISO, nowTime } from './dates'
+
+export type RouteName = 'inbox' | 'today' | 'upcoming' | 'project' | 'label' | 'search' | 'browse' | 'settings'
+export interface Route { name: RouteName; id?: Id }
+export interface MenuItem { label: string; icon?: string; danger?: boolean; run: () => void }
+
+function parseHash(): Route {
+  const m = /^#\/([a-z]+)(?:\/(.+))?$/.exec(location.hash)
+  const names: RouteName[] = ['inbox', 'today', 'upcoming', 'project', 'label', 'search', 'browse', 'settings']
+  if (m && names.includes(m[1] as RouteName)) return { name: m[1] as RouteName, id: m[2] ? decodeURIComponent(m[2]) : undefined }
+  return { name: 'today' }
+}
+
+export const ui = $state({
+  route: parseHash(),
+  wide: false,                                    // a sidebar fits beside the list
+  today: todayISO(),
+  now: nowTime(),
+  quickAdd: null as null | { projectId?: Id; sectionId?: Id | null; parentId?: Id | null; date?: string },
+  detail: null as Id | null,
+  dateFor: null as null | { ids: Id[]; initial: Due | null; onpick?: (d: Due | null) => void },
+  edit: null as null | { kind: 'project' | 'label' | 'section'; id?: Id; projectId?: Id; parentId?: Id | null },
+  menu: null as null | { title: string; items: MenuItem[] },
+  command: false,
+  showDone: {} as Record<string, boolean>,        // per page: are completed tasks listed
+  notice: '',
+})
+
+export function go(hash: string): void { if (location.hash === hash) ui.route = parseHash(); else location.hash = hash }
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+export function notify(text: string): void { ui.notice = text; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { ui.notice = '' }, 2500) }
+/** Closes whichever sheet is on top. Returns false when nothing was open. */
+export function closeTop(): boolean {
+  if (ui.menu) ui.menu = null
+  else if (ui.dateFor) ui.dateFor = null
+  else if (ui.edit) ui.edit = null
+  else if (ui.command) ui.command = false
+  else if (ui.quickAdd) ui.quickAdd = null
+  else if (ui.detail) ui.detail = null
+  else return false
+  return true
+}
+
+export function startUi(): void {
+  addEventListener('hashchange', () => { ui.route = parseHash(); ui.detail = null; ui.menu = null })
+  const mq = matchMedia('(min-width: 900px)')
+  ui.wide = mq.matches
+  mq.addEventListener('change', e => { ui.wide = e.matches })
+  // the date rolls over at midnight and when the app comes back to the front after a night away
+  const tick = () => { ui.today = todayISO(); ui.now = nowTime() }
+  setInterval(tick, 30000)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick() })
+  // iPhone and iPad draw the keyboard over the page: sheets read --kb to sit above it
+  const vv = window.visualViewport
+  if (vv) {
+    const fit = () => document.documentElement.style.setProperty('--kb', Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px')
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit()
+  }
+}
+
+// ---- settings kept on this device ------------------------------------------------------------------------------------
+export interface Prefs { theme: 'dark' | 'light'; accent: string }
+function loadPrefs(): Prefs {
+  try { return { theme: 'dark', accent: 'amber', ...JSON.parse(localStorage.getItem('dandori.prefs') || '{}') } } catch { return { theme: 'dark', accent: 'amber' } }
+}
+export const prefs = $state<Prefs>(loadPrefs())
+export function savePrefs(): void { try { localStorage.setItem('dandori.prefs', JSON.stringify(prefs)) } catch { /* private mode: the choice lasts for this visit */ } }

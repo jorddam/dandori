@@ -1,0 +1,141 @@
+// The store, run without a browser. With no database to open it keeps everything in memory, which is all these tests need.
+import { beforeAll, describe, expect, it } from 'vitest'
+import * as S from './store.svelte'
+import { addDays, today } from './dates'
+import type { Completion } from './types'
+
+const T = today()
+const task = (id: string) => S.data().byId.get(id)!
+beforeAll(async () => { await S.boot() })
+
+describe('store', () => {
+  it('starts in memory when there is no database', () => expect(S.status.memoryOnly).toBe(true))
+
+  it('adds tasks in order and edits them', () => {
+    const a = S.addTask({ content: 'first' }), b = S.addTask({ content: 'second' })
+    expect(task(a).order < task(b).order).toBe(true)
+    expect(task(a).projectId).toBe('inbox')
+    S.updateTask(a, { priority: 1 })
+    expect(task(a).priority).toBe(1)
+  })
+
+  it('completes a task and undoes it', () => {
+    const a = S.addTask({ content: 'one-off', due: { date: T } })
+    S.completeTask(a)
+    expect(task(a).completedAt).toBeTruthy()
+    expect(S.undoState.current?.label).toBe('Completed')
+    S.undo()
+    expect(task(a).completedAt).toBeNull()
+    expect(S.data().completions.some(c => c.taskId === a)).toBe(false)
+  })
+
+  it('moves a repeating task forward and files the completion under the date it was due', () => {
+    const y = addDays(T, -1)
+    const a = S.addTask({ content: 'daily', due: { date: y, recur: { freq: 'day', interval: 1 } } })
+    S.completeTask(a)
+    expect(task(a).completedAt).toBeNull()
+    expect(task(a).due?.date).toBe(T)
+    const c = S.data().completions.find(x => x.taskId === a) as Completion
+    expect(c.id).toBe(`c:${a}:${y}`)
+    S.completeTask(a)
+    expect(task(a).due?.date).toBe(addDays(T, 1))
+    expect(S.data().completions.filter(x => x.taskId === a).length).toBe(2)
+  })
+
+  it('finishes a repeating task for good after its last day', () => {
+    const a = S.addTask({ content: 'ends', due: { date: T, recur: { freq: 'day', interval: 1, until: T } } })
+    S.completeTask(a)
+    expect(task(a).completedAt).toBeTruthy()
+  })
+
+  it('completes sub-tasks with their parent, and reopens the parent when a sub-task is reopened', () => {
+    const p = S.addTask({ content: 'parent' }), k1 = S.addTask({ content: 'k1', parentId: p }), k2 = S.addTask({ content: 'k2', parentId: k1 })
+    expect(S.descendants(p).map(t => t.id)).toEqual([k1, k2])
+    S.completeTask(p)
+    expect([task(p), task(k1), task(k2)].every(t => t.completedAt)).toBe(true)
+    S.uncompleteTask(k2)
+    expect([task(p), task(k1), task(k2)].every(t => !t.completedAt)).toBe(true)
+  })
+
+  it('starts the sub-tasks of a repeating task over', () => {
+    const p = S.addTask({ content: 'weekly', due: { date: T, recur: { freq: 'week', interval: 1 } } }), k = S.addTask({ content: 'step', parentId: p })
+    S.completeTask(k)
+    S.completeTask(p)
+    expect(task(k).completedAt).toBeNull()
+    expect(task(p).due?.date).toBe(addDays(T, 7))
+  })
+
+  it('deletes a task with its sub-tasks, and undo brings all of them back', () => {
+    const p = S.addTask({ content: 'doomed' }), k = S.addTask({ content: 'child', parentId: p })
+    S.deleteTask(p)
+    expect(S.data().byId.has(p) || S.data().byId.has(k)).toBe(false)
+    S.undo()
+    expect(S.data().byId.has(p) && S.data().byId.has(k)).toBe(true)
+  })
+
+  it('moves a task and its sub-tasks to a project section', () => {
+    const proj = S.addProject({ name: 'Reading' }), sec = S.addSection(proj, 'Novels')
+    const p = S.addTask({ content: 'outer' }), a = S.addTask({ content: 'mover', parentId: p }), k = S.addTask({ content: 'kid', parentId: a })
+    S.moveTask(a, proj, sec)
+    expect([task(a).projectId, task(a).sectionId, task(a).parentId]).toEqual([proj, sec, null])
+    expect([task(k).projectId, task(k).sectionId, task(k).parentId]).toEqual([proj, sec, a])
+    expect(S.roots(proj, sec).map(t => t.id)).toEqual([a])
+  })
+
+  it('puts a new sub-task in its parent\'s project', () => {
+    const proj = S.addProject({ name: 'Home' }), p = S.addTask({ content: 'p', projectId: proj }), k = S.addTask({ content: 'k', parentId: p, projectId: 'inbox' })
+    expect(task(k).projectId).toBe(proj)
+  })
+
+  it('duplicates a task with its sub-tasks, right after the original', () => {
+    const a = S.addTask({ content: 'orig', labels: [], priority: 2 }), k = S.addTask({ content: 'kid', parentId: a }), z = S.addTask({ content: 'after' })
+    const copy = S.duplicateTask(a)!
+    expect(copy).not.toBe(a)
+    expect(task(copy).priority).toBe(2)
+    const kids = S.data().children.get(copy)!
+    expect(kids.length).toBe(1)
+    expect(kids[0].id).not.toBe(k)
+    expect(task(a).order < task(copy).order && task(copy).order < task(z).order).toBe(true)
+  })
+
+  it('reorders among neighbours', () => {
+    const proj = S.addProject({ name: 'Order' })
+    const [a, b, c] = ['a', 'b', 'c'].map(content => S.addTask({ content, projectId: proj }))
+    const names = () => S.roots(proj, null).map(t => t.content).join('')
+    S.nudgeTask(c, 'up'); expect(names()).toBe('acb')
+    S.nudgeTask(a, 'down'); expect(names()).toBe('cab')
+    S.nudgeTask(b, 'top'); expect(names()).toBe('bca')
+    S.nudgeTask(b, 'up'); expect(names()).toBe('bca')
+  })
+
+  it('reschedules keeping the time and the repeat rule', () => {
+    const a = S.addTask({ content: 'timed', due: { date: addDays(T, -3), time: '09:00', recur: { freq: 'week', interval: 1 } } })
+    S.reschedule([a], T)
+    expect(task(a).due).toEqual({ date: T, time: '09:00', recur: { freq: 'week', interval: 1 } })
+  })
+
+  it('deletes a project with its sections, sub-projects and tasks, and undo restores them', () => {
+    const proj = S.addProject({ name: 'Temp' }), sub = S.addProject({ name: 'Inner', parentId: proj }), sec = S.addSection(proj, 'S')
+    const a = S.addTask({ content: 'in temp', projectId: proj, sectionId: sec }), b = S.addTask({ content: 'in inner', projectId: sub })
+    S.deleteProject(proj)
+    expect(S.data().projectById.has(proj) || S.data().projectById.has(sub) || S.data().byId.has(a) || S.data().byId.has(b)).toBe(false)
+    S.undo()
+    expect(S.data().projectById.has(sub) && S.data().byId.has(a) && S.data().byId.has(b)).toBe(true)
+  })
+
+  it('keeps one label per name and strips a deleted label from its tasks', () => {
+    const l = S.addLabel({ name: 'deep' })
+    expect(S.addLabel({ name: 'Deep' })).toBe(l)
+    const a = S.addTask({ content: 'labelled', labels: [l] })
+    S.deleteLabel(l)
+    expect(task(a).labels).toEqual([])
+  })
+
+  it('round-trips through a backup', async () => {
+    const before = S.data().tasks.length, file = S.exportBackup()
+    S.addTask({ content: 'made after the backup' })
+    await S.importBackup(file)
+    expect(S.data().tasks.length).toBe(before)
+    await expect(S.importBackup('{"app":"other"}')).rejects.toThrow()
+  })
+})

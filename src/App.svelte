@@ -1,19 +1,115 @@
 <script lang="ts">
-  import { buildLabel } from './lib/build'
+  import { COLORS, INBOX } from './lib/types'
+  import { boot, data, status, undo, undoState } from './lib/store.svelte'
+  import { closeTop, go, prefs, startUi, ui } from './lib/ui.svelte'
+  import { todayCount } from './lib/queries'
+  import Icon from './components/Icon.svelte'
+  import Sidebar from './components/Sidebar.svelte'
+  import Toast from './components/Toast.svelte'
+  import QuickAdd from './components/QuickAdd.svelte'
+  import TaskDetail from './components/TaskDetail.svelte'
+  import DateSheet from './components/DateSheet.svelte'
+  import EditSheet from './components/EditSheet.svelte'
+  import MenuSheet from './components/MenuSheet.svelte'
+  import CommandMenu from './components/CommandMenu.svelte'
+  import ProjectView from './views/ProjectView.svelte'
+  import TodayView from './views/TodayView.svelte'
+  import UpcomingView from './views/UpcomingView.svelte'
+  import LabelView from './views/LabelView.svelte'
+  import SearchView from './views/SearchView.svelte'
+  import SettingsView from './views/SettingsView.svelte'
+
+  startUi()
+  void boot()
+
+  const r = $derived(ui.route)
+  const d = $derived(data())
+  $effect(() => {
+    document.documentElement.dataset.theme = prefs.theme
+    document.documentElement.style.setProperty('--accent', COLORS[prefs.accent] ?? COLORS.amber)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', prefs.theme === 'light' ? '#f6f4ef' : '#14161a')
+  })
+  // on a wide screen the sidebar is always there, so the "browse" page has nothing to add
+  $effect(() => { if (ui.wide && r.name === 'browse') go('#/today') })
+
+  /** A new task starts where the user is looking: in the open project, or on today's date from Today. */
+  function addHere() {
+    ui.quickAdd = r.name === 'project' && r.id ? { projectId: r.id } : r.name === 'today' ? { date: ui.today } : {}
+  }
+  let lastG = 0
+  function keys(e: KeyboardEvent) {
+    if (e.key === 'Escape') { if (closeTop()) e.preventDefault(); return }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.command = !ui.command; return }
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return
+    if (ui.quickAdd || ui.detail || ui.dateFor || ui.edit || ui.menu || ui.command) return
+    const k = e.key.toLowerCase()
+    if (Date.now() - lastG < 1200 && 'itu'.includes(k)) { lastG = 0; go(k === 'i' ? '#/inbox' : k === 't' ? '#/today' : '#/upcoming'); return }
+    if (k === 'q' || k === 'a') { e.preventDefault(); addHere() }
+    else if (k === '/' || k === 'f') { e.preventDefault(); go('#/search') }
+    else if (k === 'g') lastG = Date.now()
+    else if (k === 'z' && undoState.current) undo()
+  }
+  const tabs = [
+    { href: '#/inbox', name: 'inbox', icon: 'inbox', label: 'Inbox' },
+    { href: '#/today', name: 'today', icon: 'today', label: 'Today' },
+    { href: '#/upcoming', name: 'upcoming', icon: 'upcoming', label: 'Upcoming' },
+    { href: '#/browse', name: 'browse', icon: 'browse', label: 'Browse' },
+  ]
+  const inBrowse = $derived(['browse', 'project', 'label', 'search', 'settings'].includes(r.name))
 </script>
 
-<main>
-  <h1>段取り <span>Dandori</span></h1>
-  <p class="lead">The repositories, the build and the site are set up.</p>
-  <p>The task app itself is not built yet. Phase 1 (tasks, projects, quick add, Today and Upcoming on one device) comes next.</p>
-  <p class="build">Build {buildLabel()}</p>
-</main>
+<svelte:window onkeydown={keys} />
+
+{#if status.ready}
+  <div class="app" class:wide={ui.wide}>
+    {#if ui.wide}<aside><div class="brand">段取り</div><Sidebar /></aside>{/if}
+    <main>
+      {#if r.name === 'inbox'}<ProjectView id={INBOX} />
+      {:else if r.name === 'today'}<TodayView />
+      {:else if r.name === 'upcoming'}<UpcomingView />
+      {:else if r.name === 'project' && r.id}{#key r.id}<ProjectView id={r.id} />{/key}
+      {:else if r.name === 'label' && r.id}{#key r.id}<LabelView id={r.id} />{/key}
+      {:else if r.name === 'search'}<SearchView />
+      {:else if r.name === 'settings'}<SettingsView />
+      {:else if r.name === 'browse'}<div class="page"><header><h1>Browse</h1></header><Sidebar /></div>
+      {:else}<TodayView />{/if}
+    </main>
+
+    {#if !ui.wide}
+      <nav class="tabs" aria-label="Main">
+        {#each tabs as t (t.name)}
+          <a href={t.href} class:at={t.name === 'browse' ? inBrowse : r.name === t.name} aria-current={r.name === t.name ? 'page' : undefined}>
+            <span class="ico"><Icon name={t.icon} size={23} />{#if t.name === 'today' && todayCount(d, ui.today)}<i>{todayCount(d, ui.today)}</i>{/if}</span>{t.label}
+          </a>
+        {/each}
+      </nav>
+    {/if}
+    <button class="fab" onclick={addHere} aria-label="Add task"><Icon name="plus" size={26} /></button>
+  </div>
+
+  {#if ui.detail}<TaskDetail />{/if}
+  {#if ui.quickAdd}<QuickAdd />{/if}
+  {#if ui.edit}<EditSheet />{/if}
+  {#if ui.dateFor}<DateSheet />{/if}
+  {#if ui.menu}<MenuSheet />{/if}
+  {#if ui.command}<CommandMenu />{/if}
+  <Toast />
+{/if}
 
 <style>
-  main { max-width: 34rem; margin: 0 auto; padding: 3rem 1.25rem; }
-  h1 { font-size: 2rem; margin: 0 0 1.5rem; font-weight: 700; }
-  h1 span { color: var(--dim); font-weight: 400; font-size: 1.1rem; margin-left: .4rem; }
-  .lead { font-size: 1.1rem; }
-  p { margin: 0 0 .9rem; }
-  .build { color: var(--dim); font-size: .85rem; margin-top: 2rem; }
+  .app { height: 100%; display: flex; }
+  main { flex: 1; min-width: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  aside { width: 17.5rem; flex: none; border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
+  .brand { font-weight: 700; font-size: 1.15rem; padding: 1.1rem 1.1rem .4rem; }
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: color-mix(in srgb, var(--panel) 94%, transparent); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .45rem 0 .35rem; color: var(--dim); text-decoration: none; font-size: .7rem; }
+  .tabs a.at { color: var(--accent); }
+  .ico { position: relative; }
+  .ico i { position: absolute; top: -.3rem; left: 1rem; background: var(--accent); color: var(--on-accent); border-radius: 999px; font-style: normal; font-size: .65rem; font-weight: 700;
+    min-width: 1.05rem; height: 1.05rem; display: grid; place-items: center; padding: 0 .25rem; }
+  .fab { position: fixed; z-index: 21; right: 1.1rem; bottom: calc(env(safe-area-inset-bottom) + 4.6rem); width: 3.5rem; height: 3.5rem; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent); display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+  .wide .fab { bottom: 1.6rem; right: 1.6rem; }
 </style>

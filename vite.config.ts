@@ -26,10 +26,11 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;   // GitHub API calls are never cached here
   if (e.request.mode === 'navigate') {                                        // the page itself: newest when online, saved copy when not
     e.respondWith(fetch(e.request).then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put('./', copy)); } return r; })
-      .catch(() => caches.match('./')));
+      .catch(() => caches.match('./', { ignoreVary: true })));
     return;
   }
-  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));   // built files have their content in their names
+  // ignoreVary: the page asks for its script with different headers than the install step did, and must still get the saved copy
+  e.respondWith(caches.match(e.request, { ignoreVary: true }).then(r => r || fetch(e.request)));   // built files have their content in their names
 });
 `
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })

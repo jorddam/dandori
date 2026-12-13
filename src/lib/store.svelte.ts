@@ -1,0 +1,287 @@
+// Everything the screens show comes from here, and every edit goes through `commit`, which turns it into change
+// records, applies them, saves them, and remembers how to undo them. Sync (phase 2) will send and receive the same records.
+import type { Change, Completion, Due, Entity, Id, Label, Op, Priority, Project, Section, Task } from './types'
+import { INBOX } from './types'
+import { applyOp } from './merge'
+import { Clock } from './hlc'
+import { after, before, between as betweenOrders } from './order'
+import { nextDue } from './recurrence'
+import { today as todayISO } from './dates'
+import * as db from './db'
+
+const ents = new Map<Id, Entity>()
+let clock = new Clock('boot')
+let rev = $state(0)
+export const status = $state({ ready: false, memoryOnly: false, error: '' })
+
+export interface Snapshot {
+  tasks: Task[]                       // every task that is not deleted and whose project still exists
+  byId: Map<Id, Task>
+  children: Map<Id, Task[]>           // sub-tasks by parent, in order
+  projects: Project[]                 // not deleted, in order (archived ones included)
+  projectById: Map<Id, Project>
+  sections: Section[]
+  labels: Label[]
+  labelById: Map<Id, Label>
+  completions: Completion[]
+}
+const byOrder = (a: { order: string; id: Id }, b: { order: string; id: Id }) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1)
+
+function build(): Snapshot {
+  const s: Snapshot = { tasks: [], byId: new Map(), children: new Map(), projects: [], projectById: new Map(), sections: [], labels: [], labelById: new Map(), completions: [] }
+  for (const e of ents.values()) {
+    if (e.deleted) continue
+    if (e.type === 'project') { s.projects.push(e); s.projectById.set(e.id, e) }
+    else if (e.type === 'section') s.sections.push(e)
+    else if (e.type === 'label') { s.labels.push(e); s.labelById.set(e.id, e) }
+    else if (e.type === 'completion') s.completions.push(e)
+  }
+  for (const e of ents.values()) if (e.type === 'task' && !e.deleted && (e.projectId === INBOX || s.projectById.has(e.projectId))) { s.tasks.push(e); s.byId.set(e.id, e) }
+  s.tasks.sort(byOrder); s.projects.sort(byOrder); s.sections.sort(byOrder); s.labels.sort(byOrder)
+  for (const t of s.tasks) if (t.parentId && s.byId.has(t.parentId)) { const list = s.children.get(t.parentId); if (list) list.push(t); else s.children.set(t.parentId, [t]) }
+  return s
+}
+let snap = build()
+/** The current data. Reading it inside a component or a derived value makes that code re-run after every change. */
+export function data(): Snapshot { void rev; return snap }
+
+function deviceId(): string {
+  try {
+    let d = localStorage.getItem('dandori.device')
+    if (!d) { d = Math.random().toString(36).slice(2, 8).padEnd(6, '0'); localStorage.setItem('dandori.device', d) }
+    return d
+  } catch { return 'nostore' }
+}
+
+export async function boot(): Promise<void> {
+  clock = new Clock(deviceId())
+  try {
+    for (const e of await db.loadEntities()) { ents.set(e.id, e); for (const f in e._t) clock.observe(e._t[f]) }
+  } catch (err) {
+    status.memoryOnly = true
+    status.error = 'This browser would not open the on-device database, so nothing will be saved. ' + String((err as Error)?.message || err)
+  }
+  snap = build(); rev++
+  status.ready = true
+  // ask the browser not to clear this site's storage when the device runs low on space
+  try { if (navigator.storage?.persist) void navigator.storage.persist() } catch { /* not supported: nothing to do */ }
+}
+
+// ---- changes and undo -----------------------------------------------------------------------------------------------
+interface Undo { label: string; inverse: Change[] }
+export const undoState = $state<{ current: Undo | null }>({ current: null })
+let undoTimer: ReturnType<typeof setTimeout> | undefined
+
+function commit(changes: Change[], label?: string): void {
+  if (!changes.length) return
+  const ops: Op[] = [], touched = new Map<Id, Entity>(), inverse: Change[] = []
+  for (const c of changes) {
+    const cur = ents.get(c.k)
+    if (!cur) inverse.unshift({ e: c.e, k: c.k, f: { deleted: true } })      // undoing a creation removes the record again
+    else { const prev: Record<string, unknown> = {}; for (const f in c.f) prev[f] = (cur as unknown as Record<string, unknown>)[f]; inverse.unshift({ e: c.e, k: c.k, f: prev }) }
+    const op: Op = { id: clock.next(), ...c }, next = applyOp(cur, op)
+    ents.set(c.k, next); touched.set(c.k, next); ops.push(op)
+  }
+  snap = build(); rev++
+  if (!status.memoryOnly) db.save([...touched.values()], ops).catch(err => { status.error = 'Could not save the last change: ' + String(err?.message || err) })
+  // an Undo button only ever refers to the latest change, so any newer change retires it
+  clearTimeout(undoTimer)
+  undoState.current = label ? { label, inverse } : null
+  if (label) undoTimer = setTimeout(() => { undoState.current = null }, 6000)
+}
+export function undo(): void {
+  const u = undoState.current
+  if (!u) return
+  undoState.current = null; clearTimeout(undoTimer)
+  commit(u.inverse)
+}
+export function dismissUndo(): void { undoState.current = null; clearTimeout(undoTimer) }
+
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+const set = (e: Entity['type'], k: Id, f: Record<string, unknown>): Change => ({ e, k, f })
+
+// ---- reading helpers ----------------------------------------------------------------------------------------------
+export const isNote = (t: Task) => t.content.startsWith('* ')
+export function descendants(id: Id, s: Snapshot = snap): Task[] {
+  const out: Task[] = []
+  const walk = (p: Id) => { for (const c of s.children.get(p) || []) { out.push(c); walk(c.id) } }
+  walk(id)
+  return out
+}
+/** Top-level tasks of a project (or of one of its sections), in order. */
+export function roots(projectId: Id, sectionId: Id | null, s: Snapshot = snap): Task[] {
+  return s.tasks.filter(t => t.projectId === projectId && (t.sectionId ?? null) === sectionId && !(t.parentId && s.byId.has(t.parentId)))
+}
+const lastOrder = (list: { order: string }[]) => (list.length ? list[list.length - 1].order : null)
+/** Is the task in a project that is still in use? Archived projects keep their tasks out of Today, Upcoming and search. */
+export function live(t: Task, s: Snapshot = snap): boolean { return t.projectId === INBOX || !s.projectById.get(t.projectId)?.archived }
+export function projectName(id: Id, s: Snapshot = snap): string { return id === INBOX ? 'Inbox' : s.projectById.get(id)?.name ?? '' }
+export function childProjects(parentId: Id | null, s: Snapshot = snap): Project[] {
+  return s.projects.filter(p => (p.parentId && s.projectById.has(p.parentId) ? p.parentId : null) === parentId)
+}
+export function openCount(projectId: Id, s: Snapshot = snap): number {
+  let n = 0
+  for (const t of s.tasks) if (t.projectId === projectId && !t.completedAt && !isNote(t)) n++
+  return n
+}
+
+// ---- tasks ----------------------------------------------------------------------------------------------------------
+export interface NewTask {
+  content: string; description?: string; projectId?: Id; sectionId?: Id | null; parentId?: Id | null
+  priority?: Priority; labels?: Id[]; due?: Due | null
+}
+export function addTask(t: NewTask): Id {
+  const id = newId(), parent = t.parentId ? snap.byId.get(t.parentId) : undefined
+  const projectId = parent ? parent.projectId : t.projectId ?? INBOX, sectionId = parent ? parent.sectionId : t.sectionId ?? null
+  const siblings = parent ? snap.children.get(parent.id) || [] : roots(projectId, sectionId)
+  commit([set('task', id, {
+    content: t.content, description: t.description ?? '', projectId, sectionId, parentId: parent ? parent.id : null,
+    order: after(lastOrder(siblings)), priority: t.priority ?? 4, labels: t.labels ?? [], due: t.due ?? null,
+    completedAt: null, createdAt: Date.now(), collapsed: false, deleted: false,
+  })])
+  return id
+}
+export function updateTask(id: Id, f: Partial<Task>, label?: string): void { if (snap.byId.has(id)) commit([set('task', id, f as Record<string, unknown>)], label) }
+
+export function completeTask(id: Id): void {
+  const t = snap.byId.get(id)
+  if (!t || t.completedAt) return
+  const now = Date.now(), day = todayISO(), kids = descendants(id)
+  const next = t.due?.recur ? nextDue(t.due.recur, t.due.date, day) : null
+  if (t.due && next) {
+    // A repeating task moves to its next date. The completion is filed under the date it was due,
+    // so completing the same occurrence on two devices counts once.
+    commit([
+      set('completion', `c:${id}:${t.due.date}`, { taskId: id, date: t.due.date, at: now, deleted: false }),
+      set('task', id, { due: { ...t.due, date: next } }),
+      ...kids.filter(k => k.completedAt).map(k => set('task', k.id, { completedAt: null })),   // its sub-tasks start over
+    ], 'Completed')
+    return
+  }
+  commit([
+    set('completion', `c:${id}:${now}`, { taskId: id, date: t.due?.date ?? null, at: now, deleted: false }),
+    set('task', id, { completedAt: now }),
+    ...kids.filter(k => !k.completedAt).map(k => set('task', k.id, { completedAt: now })),
+  ], 'Completed')
+}
+export function uncompleteTask(id: Id): void {
+  const t = snap.byId.get(id)
+  if (!t || !t.completedAt) return
+  const changes = [set('task', id, { completedAt: null })]
+  // a sub-task cannot be open inside a completed parent
+  for (let p = t.parentId ? snap.byId.get(t.parentId) : undefined; p; p = p.parentId ? snap.byId.get(p.parentId) : undefined) if (p.completedAt) changes.push(set('task', p.id, { completedAt: null }))
+  commit(changes)
+}
+export function deleteTask(id: Id): void {
+  const t = snap.byId.get(id)
+  if (t) commit([t, ...descendants(id)].map(x => set('task', x.id, { deleted: true })), 'Task deleted')
+}
+export function duplicateTask(id: Id): Id | null {
+  const t = snap.byId.get(id)
+  if (!t) return null
+  const map = new Map<Id, Id>([[id, newId()]]), all = [t, ...descendants(id)]
+  for (const x of all) if (!map.has(x.id)) map.set(x.id, newId())
+  const siblings = t.parentId ? snap.children.get(t.parentId) || [] : roots(t.projectId, t.sectionId)
+  const i = siblings.findIndex(x => x.id === id), nextSib = siblings[i + 1]
+  commit(all.map(x => set('task', map.get(x.id)!, {
+    content: x.content, description: x.description, projectId: x.projectId, sectionId: x.sectionId,
+    parentId: x.id === id ? x.parentId : map.get(x.parentId!) ?? null,
+    order: x.id === id ? betweenOrders(t.order, nextSib?.order ?? null) : x.order,
+    priority: x.priority, labels: [...x.labels], due: x.due ? { ...x.due } : null, completedAt: null, createdAt: Date.now(), collapsed: x.collapsed, deleted: false,
+  })), 'Task duplicated')
+  return map.get(id)!
+}
+
+/** Moves a task, with its sub-tasks, to another project or section. It becomes a top-level task there. */
+export function moveTask(id: Id, projectId: Id, sectionId: Id | null): void {
+  const t = snap.byId.get(id)
+  if (!t || (t.projectId === projectId && (t.sectionId ?? null) === sectionId && !t.parentId)) return
+  commit([
+    set('task', id, { projectId, sectionId, parentId: null, order: after(lastOrder(roots(projectId, sectionId))) }),
+    ...descendants(id).map(k => set('task', k.id, { projectId, sectionId })),
+  ], `Moved to ${projectName(projectId)}`)
+}
+export function setDue(ids: Id[], due: Due | null, label = 'Date changed'): void {
+  commit(ids.filter(id => snap.byId.has(id)).map(id => set('task', id, { due })), label)
+}
+/** Moves a list of tasks to one day, keeping each task's time and repeat rule. */
+export function reschedule(ids: Id[], date: string): void {
+  const changes: Change[] = []
+  for (const id of ids) { const t = snap.byId.get(id); if (t) changes.push(set('task', id, { due: t.due ? { ...t.due, date } : { date } })) }
+  commit(changes, changes.length === 1 ? 'Rescheduled' : `${changes.length} tasks rescheduled`)
+}
+/** Moves a task one place up or down among its open neighbours, or to the top of its list. */
+export function nudgeTask(id: Id, to: 'up' | 'down' | 'top'): void {
+  const t = snap.byId.get(id)
+  if (!t) return
+  const list = (t.parentId && snap.byId.has(t.parentId) ? snap.children.get(t.parentId) || [] : roots(t.projectId, t.sectionId)).filter(x => !x.completedAt || x.id === id)
+  const i = list.findIndex(x => x.id === id)
+  let order: string | null = null
+  if (to === 'top' && i > 0) order = before(list[0].order)
+  else if (to === 'up' && i > 0) order = betweenOrders(list[i - 2]?.order ?? null, list[i - 1].order)
+  else if (to === 'down' && i >= 0 && i < list.length - 1) order = betweenOrders(list[i + 1].order, list[i + 2]?.order ?? null)
+  if (order) commit([set('task', id, { order })])
+}
+export function nudgeSection(id: Id, to: 'up' | 'down'): void {
+  const s = snap.sections.find(x => x.id === id)
+  if (!s) return
+  const list = snap.sections.filter(x => x.projectId === s.projectId), i = list.findIndex(x => x.id === id)
+  const order = to === 'up' && i > 0 ? betweenOrders(list[i - 2]?.order ?? null, list[i - 1].order)
+    : to === 'down' && i < list.length - 1 ? betweenOrders(list[i + 1].order, list[i + 2]?.order ?? null) : null
+  if (order) commit([set('section', id, { order })])
+}
+export function toggleCollapsed(id: Id): void { const t = snap.byId.get(id); if (t) commit([set('task', id, { collapsed: !t.collapsed })]) }
+
+// ---- projects, sections, labels ---------------------------------------------------------------------------------------
+export function addProject(f: { name: string; color?: string; parentId?: Id | null; favorite?: boolean }): Id {
+  const id = newId()
+  commit([set('project', id, { name: f.name, color: f.color ?? 'grey', parentId: f.parentId ?? null, favorite: !!f.favorite, archived: false,
+    order: after(lastOrder(snap.projects)), createdAt: Date.now(), deleted: false })])
+  return id
+}
+export function updateProject(id: Id, f: Partial<Project>, label?: string): void { if (snap.projectById.has(id)) commit([set('project', id, f as Record<string, unknown>)], label) }
+export function deleteProject(id: Id): void {
+  const ids = new Set<Id>([id])
+  for (let grew = true; grew;) { grew = false; for (const p of snap.projects) if (p.parentId && ids.has(p.parentId) && !ids.has(p.id)) { ids.add(p.id); grew = true } }
+  commit([
+    ...[...ids].map(p => set('project', p, { deleted: true })),
+    ...snap.sections.filter(s => ids.has(s.projectId)).map(s => set('section', s.id, { deleted: true })),
+    ...snap.tasks.filter(t => ids.has(t.projectId)).map(t => set('task', t.id, { deleted: true })),
+  ], 'Project deleted')
+}
+export function addSection(projectId: Id, name: string): Id {
+  const id = newId()
+  commit([set('section', id, { name, projectId, order: after(lastOrder(snap.sections.filter(s => s.projectId === projectId))), collapsed: false, deleted: false })])
+  return id
+}
+export function updateSection(id: Id, f: Partial<Section>): void { commit([set('section', id, f as Record<string, unknown>)]) }
+export function deleteSection(id: Id): void {
+  commit([set('section', id, { deleted: true }), ...snap.tasks.filter(t => t.sectionId === id).map(t => set('task', t.id, { deleted: true }))], 'Section deleted')
+}
+export function addLabel(f: { name: string; color?: string; favorite?: boolean }): Id {
+  const existing = snap.labels.find(l => l.name.toLowerCase() === f.name.toLowerCase())
+  if (existing) return existing.id
+  const id = newId()
+  commit([set('label', id, { name: f.name, color: f.color ?? 'grey', favorite: !!f.favorite, order: after(lastOrder(snap.labels)), deleted: false })])
+  return id
+}
+export function updateLabel(id: Id, f: Partial<Label>): void { commit([set('label', id, f as Record<string, unknown>)]) }
+export function deleteLabel(id: Id): void {
+  commit([set('label', id, { deleted: true }), ...snap.tasks.filter(t => t.labels.includes(id)).map(t => set('task', t.id, { labels: t.labels.filter(l => l !== id) }))], 'Label deleted')
+}
+
+// ---- backup ---------------------------------------------------------------------------------------------------------
+/** Everything on this device as one file. Until sync exists this is the only copy outside the browser. */
+export function exportBackup(): string {
+  return JSON.stringify({ app: 'dandori', version: 1, exported: new Date().toISOString(), entities: [...ents.values()] })
+}
+export async function importBackup(text: string): Promise<number> {
+  const d = JSON.parse(text)
+  if (d?.app !== 'dandori' || !Array.isArray(d.entities)) throw new Error('That file is not a Dandori backup.')
+  const list = d.entities as Entity[]
+  ents.clear()
+  for (const e of list) if (e && typeof e.id === 'string' && e._t) { ents.set(e.id, e); for (const f in e._t) clock.observe(e._t[f]) }
+  if (!status.memoryOnly) await db.replaceAll([...ents.values()], [])
+  snap = build(); rev++
+  return ents.size
+}
