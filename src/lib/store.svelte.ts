@@ -198,7 +198,8 @@ export function completeTask(id: Id): void {
 export function uncompleteTask(id: Id): void {
   const t = snap.byId.get(id)
   if (!t || !t.completedAt) return
-  const changes = [set('task', id, { completedAt: null })]
+  // the record of this completion goes too: a reopened task was not done after all
+  const changes = [set('task', id, { completedAt: null }), ...snap.completions.filter(c => c.taskId === id && c.at === t.completedAt).map(c => set('completion', c.id, { deleted: true }))]
   // a sub-task cannot be open inside a completed parent
   for (let p = t.parentId ? snap.byId.get(t.parentId) : undefined; p; p = p.parentId ? snap.byId.get(p.parentId) : undefined) if (p.completedAt) changes.push(set('task', p.id, { completedAt: null }))
   commit(changes)

@@ -1,6 +1,6 @@
 // The lists the pages show, worked out from the current data.
 import type { Id, Task } from './types'
-import { addDays } from './dates'
+import { addDays, today as dayOf } from './dates'
 import { isNote, live, type Snapshot } from './store.svelte'
 
 /** Order inside one day: timed tasks first by time, then by priority, then by their own order. */
@@ -36,5 +36,19 @@ export function projectTree(s: Snapshot, archived = false): { project: Snapshot[
   walk(null, 0)
   // an archived project whose parent is still in use would be skipped by the walk above
   if (archived) for (const p of s.projects) if (p.archived && !out.some(x => x.project.id === p.id)) out.push({ project: p, depth: 0 })
+  return out
+}
+
+/** Tasks finished on the given day, latest first: what the Today page shows under "Completed today". */
+export function doneOn(s: Snapshot, date: string): Task[] {
+  return s.tasks.filter(t => t.completedAt && dayOf(new Date(t.completedAt)) === date && live(t, s)).sort((a, b) => b.completedAt! - a.completedAt!)
+}
+/** Repeating tasks ticked off on the given day. They are open again with their next date, so they are listed from the completion records. */
+export function repeatedOn(s: Snapshot, date: string): Task[] {
+  const seen = new Set<Id>(), out: Task[] = []
+  for (const c of [...s.completions].sort((a, b) => b.at - a.at)) {
+    const t = s.byId.get(c.taskId)
+    if (t && !t.completedAt && !seen.has(t.id) && dayOf(new Date(c.at)) === date && live(t, s)) { seen.add(t.id); out.push(t) }
+  }
   return out
 }

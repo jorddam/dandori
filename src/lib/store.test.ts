@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import * as S from './store.svelte'
 import { addDays, today } from './dates'
 import type { Completion } from './types'
+import { doneOn, repeatedOn } from './queries'
 
 const T = today()
 const task = (id: string) => S.data().byId.get(id)!
@@ -142,6 +143,20 @@ describe('store', () => {
     S.completeTask(t.id)
     expect(S.addFromInbox([video]).added).toBe(1)
     expect(S.addFromInbox([{ kind: 'video', title: '', date: T }, { kind: 'x', title: 'bad', date: T } as never, { kind: 'book', title: 'no date', date: 'soon' }])).toEqual({ added: 0, skipped: 0 })
+  })
+
+  it('lists what was finished today, one-off and repeating, and nothing from other days', () => {
+    const a = S.addTask({ content: 'done today' }), old = S.addTask({ content: 'done last week' }), r = S.addTask({ content: 'daily habit', due: { date: T, recur: { freq: 'day', interval: 1 } } })
+    S.completeTask(a); S.completeTask(old); S.completeTask(r)
+    S.updateTask(old, { completedAt: Date.now() - 7 * 86400000 })
+    expect(doneOn(S.data(), T).map(t => t.content)).toContain('done today')
+    expect(doneOn(S.data(), T).map(t => t.content)).not.toContain('done last week')
+    expect(repeatedOn(S.data(), T).map(t => t.content)).toContain('daily habit')
+    expect(doneOn(S.data(), addDays(T, 1))).toEqual([])
+    S.uncompleteTask(a)
+    expect(doneOn(S.data(), T).map(t => t.content)).not.toContain('done today')
+    expect(repeatedOn(S.data(), T).map(t => t.content)).not.toContain('done today')
+    expect(S.data().completions.some(c => c.taskId === a)).toBe(false)
   })
 
   it('round-trips through a backup', async () => {
