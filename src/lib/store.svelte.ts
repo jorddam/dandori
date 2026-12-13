@@ -272,7 +272,7 @@ export const linkKey = (l: Link) => l.kind + ':' + (l.kind === 'book' ? [l.ref?.
 export function addFromInbox(items: InboxItem[]): { added: number; skipped: number } {
   let added = 0, skipped = 0
   for (const it of items) {
-    if (!it || typeof it.title !== 'string' || !it.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(it.date || '') || !['book', 'video', 'article'].includes(it.kind)) continue
+    if (!it || typeof it.title !== 'string' || !it.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(it.date || '') || !['book', 'video', 'article', 'game'].includes(it.kind)) continue
     const link: Link = { kind: it.kind, title: it.title, ...(it.url ? { url: it.url } : {}), ...(it.thumb ? { thumb: it.thumb } : {}), ...(it.ref ? { ref: it.ref } : {}) }
     const key = linkKey(link)
     if (snap.tasks.some(t => !t.completedAt && t.link && t.due?.date === it.date && linkKey(t.link) === key)) { skipped++; continue }
