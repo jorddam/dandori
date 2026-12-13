@@ -1,0 +1,19 @@
+/* Dark by default; the palette matches Gyokan and Kikitori so the Today panel sits naturally inside them. */
+:root {
+  --bg: #14161a; --panel: #1d2026; --line: #2b2f38; --text: #e9e6df; --dim: #8d919b;
+  --accent: #f2b84b; --warn: #e2725b; --ok: #7fb685;
+  --p1: #e2725b; --p2: #f2b84b; --p3: #6ea8d8; --p4: #8d919b;
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
+  font-size: 16px; line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+:root[data-theme="light"] {
+  --bg: #f6f4ef; --panel: #ffffff; --line: #dedad1; --text: #1f2126; --dim: #6b6f78;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: var(--accent); }

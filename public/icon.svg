@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#14161a"/>
+  <text x="256" y="338" font-family="Noto Serif CJK JP, serif" font-weight="700" font-size="280" text-anchor="middle" fill="#e9e6df">段</text>
+  <rect x="126" y="408" width="260" height="14" rx="7" fill="#f2b84b"/>
+</svg>
