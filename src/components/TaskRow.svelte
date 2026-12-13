@@ -63,7 +63,7 @@
         {/if}
         {#if task.link}
           <button class="open" onclick={e => { e.stopPropagation(); openLink(task) }}>
-            <Icon name={task.link.kind} size={14} />{task.link.kind === 'book' ? 'Open book' : task.link.kind === 'video' ? 'Open video' : 'Open article'}
+            <Icon name={task.link.kind} size={14} />{task.link.kind === 'book' ? 'Open book' : task.link.kind === 'video' ? 'Open video' : task.link.kind === 'game' ? 'Open game' : 'Open article'}
           </button>
         {/if}
         {#if kids.length}<span class="bit"><Icon name="sub" size={13} />{doneKids}/{kids.length}</span>{/if}

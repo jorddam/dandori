@@ -145,6 +145,15 @@ describe('store', () => {
     expect(S.addFromInbox([{ kind: 'video', title: '', date: T }, { kind: 'x', title: 'bad', date: T } as never, { kind: 'book', title: 'no date', date: 'soon' }])).toEqual({ added: 0, skipped: 0 })
   })
 
+  it('takes in a game from the hub\'s library, once per day', () => {
+    const game = { kind: 'game' as const, title: 'DEATH STRANDING', date: T, url: 'https://jorddam.github.io/jphub/library/?t=games&w=g12', ref: { id: 'g12', appid: 1850570 } }
+    expect(S.addFromInbox([game])).toEqual({ added: 1, skipped: 0 })
+    const t = S.data().tasks.find(x => x.link?.kind === 'game')!
+    expect([t.content, t.due?.date, t.link?.url]).toEqual(['DEATH STRANDING', T, game.url])
+    expect(S.addFromInbox([game])).toEqual({ added: 0, skipped: 1 })
+    expect(S.addFromInbox([{ ...game, date: addDays(T, 1) }]).added).toBe(1)
+  })
+
   it('lists what was finished today, one-off and repeating, and nothing from other days', () => {
     const a = S.addTask({ content: 'done today' }), old = S.addTask({ content: 'done last week' }), r = S.addTask({ content: 'daily habit', due: { date: T, recur: { freq: 'day', interval: 1 } } })
     S.completeTask(a); S.completeTask(old); S.completeTask(r)

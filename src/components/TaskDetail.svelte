@@ -67,7 +67,7 @@
     </div>
     {#if task.link}
       <div class="field">
-        <span class="name"><Icon name={task.link.kind} size={16} />{task.link.kind === 'book' ? 'Book' : task.link.kind === 'video' ? 'Video' : 'Article'}</span>
+        <span class="name"><Icon name={task.link.kind} size={16} />{task.link.kind === 'book' ? 'Book' : task.link.kind === 'video' ? 'Video' : task.link.kind === 'game' ? 'Game' : 'Article'}</span>
         <button class="value link" onclick={() => openLink(task)}>{task.link.title || task.link.url || 'Open'}</button>
       </div>
     {/if}

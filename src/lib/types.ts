@@ -17,7 +17,7 @@ export interface Rule {
 
 export interface Due { date: string; time?: string; recur?: Rule; text?: string }
 /** What a task points at in one of the media apps: a book in the ereader, a video in the player, or an article. */
-export interface Link { kind: 'book' | 'video' | 'article'; title?: string; url?: string; thumb?: string; ref?: Record<string, unknown> }
+export interface Link { kind: 'book' | 'video' | 'article' | 'game'; title?: string; url?: string; thumb?: string; ref?: Record<string, unknown> }
 
 interface Base { id: Id; deleted: boolean; _t: Record<string, string> }
 
