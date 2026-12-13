@@ -32,8 +32,15 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 
 ## State of the build
 
-- Phase 1 is built and published. Not yet done from its list: drag to reorder and drag between days (reordering is by the Order buttons in a task and the section menu). Not yet tried on a real iPhone or iPad.
+- Phase 1 is built and published. Not yet done from its list: drag to reorder and drag between days (reordering is by the Order buttons in a task and the section menu).
+- Phase 2, built: sync (`sync.ts`, run by `syncer.svelte.ts`, set up in Settings) and the Today panel inside Gyokan (`?embed=gyokan`, `gyokan.svelte.ts`, `Reading.svelte`; Gyokan's side is the `kyo` block in its index.html).
+- Phase 2, not built yet: the nightly job in `dandori-data` that folds old change files into `snapshot.json` (the app already reads a snapshot), the inbox folder, and Claude's own access. Todoist import was dropped: Jordan is starting from scratch.
+- Sync has only been run against a stand-in for GitHub in tests, never against the real API, and nothing has been tried on a real iPhone or iPad yet.
+
+## How the Gyokan panel talks to Gyokan
+
+Messages between the frame and its parent, same origin only. Gyokan sends `gyokan:today` (page goals, reading plan and the wording for them); the panel sends `dandori:ready`, `dandori:open-book` {id}, `dandori:replan`, `dandori:shelf`. Gyokan keeps drawing its own 今日 underneath and only swaps the panel in after `dandori:ready`.
 
 ## Phases
 
-1. Core app on one device. 2. Sync, Todoist import, Claude access. 3. Pro parity and switch-over from Todoist. 4. Media integrations and the 今日 panel, long-press add for books and videos. 5. Extras.
+1. Core app on one device. 2. Sync, the 今日 panel in Gyokan, Claude access. 3. Pro parity and switch-over from Todoist. 4. Media integrations, long-press add for books and videos. 5. Extras.

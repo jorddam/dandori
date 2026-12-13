@@ -48,3 +48,8 @@ export async function replaceAll(entities: Entity[], ops: Op[]): Promise<void> {
   for (const o of ops) tx.objectStore('ops').put(o)
   return done(tx)
 }
+export async function deleteOps(ids: string[]): Promise<void> {
+  const db = await open(), tx = db.transaction('ops', 'readwrite')
+  for (const id of ids) tx.objectStore('ops').delete(id)
+  return done(tx)
+}

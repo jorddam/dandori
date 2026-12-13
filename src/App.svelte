@@ -3,6 +3,8 @@
   import { boot, data, status, undo, undoState } from './lib/store.svelte'
   import { closeTop, go, prefs, startUi, ui } from './lib/ui.svelte'
   import { todayCount } from './lib/queries'
+  import { startSync } from './lib/syncer.svelte'
+  import { startGyokan } from './lib/gyokan.svelte'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import Toast from './components/Toast.svelte'
@@ -20,7 +22,8 @@
   import SettingsView from './views/SettingsView.svelte'
 
   startUi()
-  void boot()
+  startGyokan()
+  void boot().then(startSync)
 
   const r = $derived(ui.route)
   const d = $derived(data())

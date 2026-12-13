@@ -37,3 +37,17 @@ export function applyOps(map: Map<Id, Entity>, ops: Op[]): Set<Id> {
   }
   return touched
 }
+
+/** Folds another copy of a record into ours, field by field, newest stamp winning: how a snapshot is taken in. */
+export function mergeEntity(local: Entity | undefined, remote: Entity): Entity {
+  if (!local) return remote
+  let next: Record<string, unknown> | null = null
+  for (const field of Object.keys(remote._t || {})) {
+    const theirs = remote._t[field], ours = local._t[field]
+    if (ours && ours >= theirs) continue
+    next ??= { ...local, _t: { ...local._t } }
+    next[field] = (remote as unknown as Record<string, unknown>)[field];
+    (next._t as Record<string, string>)[field] = theirs
+  }
+  return next ? (next as unknown as Entity) : local
+}

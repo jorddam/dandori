@@ -22,6 +22,6 @@ npm run build    # what gets published
 
 ## Status
 
-Phase 1 of 5 is built: tasks, sub-tasks, projects, sections, labels, priorities, quick add with natural-language dates and repeats, Inbox, Today, Upcoming, search, undo, and offline use, all on one device. Tasks are stored in the browser only until sync (phase 2) is built; Settings can save and restore a backup file.
+Built so far: the core app (tasks, sub-tasks, projects, sections, labels, priorities, quick add with natural-language dates and repeats, Inbox, Today, Upcoming, search, undo, offline use), sync between devices through `dandori-data` (turned on in Settings with a GitHub token), and the Today panel shown inside the Gyokan ereader.
 
-Still to come: sync between devices, Todoist import, filters, board and calendar layouts, and the links to Gyokan and Kikitori.
+Still to come: Claude's access, filters, board and calendar layouts, and the links to books and videos.

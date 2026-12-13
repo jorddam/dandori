@@ -4,10 +4,14 @@
   import { data, exportBackup, importBackup, status } from '../lib/store.svelte'
   import { buildLabel } from '../lib/build'
   import { today } from '../lib/dates'
+  import { connect, DEFAULT_REPO, disconnect, syncNow, syncStatus } from '../lib/syncer.svelte'
 
   const d = $derived(data())
   let file: HTMLInputElement | undefined = $state()
   let armed = $state(false)
+  let repo = $state(DEFAULT_REPO), token = $state(''), trying = $state(false), problem = $state('')
+  async function link() { trying = true; problem = await connect(repo, token); trying = false; if (!problem) { token = ''; notify('Sync is on') } }
+  const when = $derived(syncStatus.at ? new Date(syncStatus.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '')
   function download() {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([exportBackup()], { type: 'application/json' }))
@@ -42,8 +46,24 @@
     </div>
   </section>
 
+  <section class="group"><div class="head">Sync</div>
+    {#if syncStatus.on}
+      <div class="row"><span class="grow">{syncStatus.error ? 'Sync has a problem' : syncStatus.busy ? 'Syncing…' : when ? 'Synced at ' + when : 'Sync is on'}
+        <small>{syncStatus.repo}{syncStatus.borrowed ? ' · using the ereader\'s token' : ''}</small></span>
+        <button class="btn" onclick={() => void syncNow()} disabled={syncStatus.busy}>Sync now</button></div>
+      {#if syncStatus.error}<p class="note bad">{syncStatus.error}</p>{/if}
+      {#if !syncStatus.borrowed}<div class="row"><span class="grow">This device</span><button class="btn ghost" onclick={disconnect}>Turn sync off here</button></div>{/if}
+    {:else}
+      <p class="note">Sync keeps this device in step with your others through your private GitHub repository. Paste a token that can read and write that repository.</p>
+      <label class="stack"><span>Repository</span><input type="text" bind:value={repo} autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
+      <label class="stack"><span>Token</span><input type="password" bind:value={token} placeholder="github_pat_…" autocomplete="off" /></label>
+      {#if problem}<p class="note bad">{problem}</p>{/if}
+      <div class="row"><span class="grow"></span><button class="btn primary" onclick={link} disabled={trying || !token.trim()}>{trying ? 'Checking…' : 'Turn sync on'}</button></div>
+    {/if}
+  </section>
+
   <section class="group"><div class="head">Your data</div>
-    <p class="note">Tasks are kept on this device only. Sync between devices is the next phase; until then a backup file is the only copy outside this browser.</p>
+    <p class="note">{syncStatus.on ? 'Your tasks are on this device and in your private repository.' : 'Tasks are kept on this device only until sync is turned on. A backup file is the only other copy.'}</p>
     <div class="row"><span class="grow">{d.tasks.length} tasks, {d.projects.length} projects, {d.labels.length} labels</span></div>
     <div class="row"><span class="grow">Backup</span><button class="btn" onclick={download}>Save a backup file</button></div>
     <div class="row"><span class="grow">Restore</span>
@@ -71,6 +91,10 @@
   .swatches button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
   .note { color: var(--dim); font-size: .9rem; padding: .7rem 0; }
   .keys { line-height: 2; }
+  .note.bad { color: var(--warn); }
+  .row small { display: block; color: var(--dim); font-size: .8rem; }
+  .stack { display: block; margin: .5rem 0; }
+  .stack span { display: block; color: var(--dim); font-size: .85rem; margin-bottom: .25rem; }
   kbd { background: var(--raise); border: 1px solid var(--line); border-radius: 5px; padding: .05rem .4rem; font: inherit; font-size: .8rem; color: var(--text); }
   .build { margin-top: 1.5rem; font-size: .8rem; }
 </style>

@@ -2,7 +2,7 @@
 // records, applies them, saves them, and remembers how to undo them. Sync (phase 2) will send and receive the same records.
 import type { Change, Completion, Due, Entity, Id, Label, Op, Priority, Project, Section, Task } from './types'
 import { INBOX } from './types'
-import { applyOp } from './merge'
+import { applyOp, applyOps, mergeEntity } from './merge'
 import { Clock } from './hlc'
 import { after, before, between as betweenOrders } from './order'
 import { nextDue } from './recurrence'
@@ -83,7 +83,9 @@ function commit(changes: Change[], label?: string): void {
     ents.set(c.k, next); touched.set(c.k, next); ops.push(op)
   }
   snap = build(); rev++
-  if (!status.memoryOnly) db.save([...touched.values()], ops).catch(err => { status.error = 'Could not save the last change: ' + String(err?.message || err) })
+  if (status.memoryOnly) memOutbox.push(...ops)
+  else db.save([...touched.values()], ops).catch(err => { status.error = 'Could not save the last change: ' + String(err?.message || err) })
+  changed?.()
   // an Undo button only ever refers to the latest change, so any newer change retires it
   clearTimeout(undoTimer)
   undoState.current = label ? { label, inverse } : null
@@ -96,6 +98,35 @@ export function undo(): void {
   commit(u.inverse)
 }
 export function dismissUndo(): void { undoState.current = null; clearTimeout(undoTimer) }
+
+// ---- sync hooks: the change records waiting to be sent, and taking in records from other devices ---------------------------
+let memOutbox: Op[] = []
+let changed: (() => void) | null = null
+export function onLocalChange(fn: () => void): void { changed = fn }
+export const device = () => clock.device
+export async function outbox(): Promise<Op[]> { return status.memoryOnly ? [...memOutbox] : db.loadOps() }
+export async function sent(ids: string[]): Promise<void> {
+  if (status.memoryOnly) { const gone = new Set(ids); memOutbox = memOutbox.filter(o => !gone.has(o.id)) } else await db.deleteOps(ids)
+}
+async function took(ids: Set<Id>): Promise<void> {
+  if (!ids.size) return
+  snap = build(); rev++
+  if (!status.memoryOnly) await db.save([...ids].map(id => ents.get(id)!), [])
+}
+export async function receive(ops: Op[]): Promise<void> {
+  for (const o of ops) clock.observe(o.id)
+  await took(applyOps(ents, ops))
+}
+export async function receiveEntities(list: Entity[]): Promise<void> {
+  const ids = new Set<Id>()
+  for (const r of list) {
+    if (!r || typeof r.id !== 'string' || !r._t) continue
+    for (const f in r._t) clock.observe(r._t[f])
+    const cur = ents.get(r.id), next = mergeEntity(cur, r)
+    if (next !== cur) { ents.set(r.id, next); ids.add(r.id) }
+  }
+  await took(ids)
+}
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 const set = (e: Entity['type'], k: Id, f: Record<string, unknown>): Change => ({ e, k, f })

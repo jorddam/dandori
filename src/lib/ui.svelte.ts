@@ -15,6 +15,7 @@ function parseHash(): Route {
 
 export const ui = $state({
   route: parseHash(),
+  embed: new URLSearchParams(location.search).get('embed') || '',   // 'gyokan' when shown as the ereader's 今日 tab
   wide: false,                                    // a sidebar fits beside the list
   today: todayISO(),
   now: nowTime(),
@@ -46,8 +47,9 @@ export function closeTop(): boolean {
 export function startUi(): void {
   addEventListener('hashchange', () => { ui.route = parseHash(); ui.detail = null; ui.menu = null })
   const mq = matchMedia('(min-width: 900px)')
-  ui.wide = mq.matches
-  mq.addEventListener('change', e => { ui.wide = e.matches })
+  // inside the ereader the panel keeps the phone layout: the ereader has its own navigation around it
+  ui.wide = mq.matches && !ui.embed
+  mq.addEventListener('change', e => { ui.wide = e.matches && !ui.embed })
   // the date rolls over at midnight and when the app comes back to the front after a night away
   const tick = () => { ui.today = todayISO(); ui.now = nowTime() }
   setInterval(tick, 30000)

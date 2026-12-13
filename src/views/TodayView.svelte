@@ -5,6 +5,8 @@
   import { formatLong } from '../lib/dates'
   import Icon from '../components/Icon.svelte'
   import TaskRow from '../components/TaskRow.svelte'
+  import Reading from '../components/Reading.svelte'
+  import { reading } from '../lib/gyokan.svelte'
 
   const d = $derived(data())
   const late = $derived(overdue(d, ui.today))
@@ -13,6 +15,7 @@
 
 <div class="page">
   <header><h1>Today<small>{formatLong(ui.today)}</small></h1></header>
+  {#if reading.data}<Reading /><div class="group"><div class="head">Tasks</div></div>{/if}
 
   {#if late.length}
     <section class="group">
@@ -28,7 +31,11 @@
       {#each now as t (t.id)}<TaskRow task={t} showProject hideDate />{/each}
     </section>
   {:else}
-    <div class="empty"><b>Nothing due today</b>Enjoy the clear day, or add something below.</div>
+    <div class="empty" class:slim={!!reading.data}><b>Nothing due today</b>{reading.data ? 'Add a task below.' : 'Enjoy the clear day, or add something below.'}</div>
   {/if}
   <button class="add-line" onclick={() => (ui.quickAdd = { date: ui.today })}><Icon name="plus" size={18} />Add task</button>
 </div>
+
+<style>
+  .empty.slim { padding: 1.2rem 1rem .4rem; }
+</style>
