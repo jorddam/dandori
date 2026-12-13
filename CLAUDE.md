@@ -35,6 +35,7 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 - Phase 1 is built and published. Not yet done from its list: drag to reorder and drag between days (reordering is by the Order buttons in a task and the section menu).
 - Phase 2, built: sync (`sync.ts`, run by `syncer.svelte.ts`, set up in Settings) and the Today panel inside Gyokan (`?embed=gyokan`, `gyokan.svelte.ts`, `Reading.svelte`; Gyokan's side is the `kyo` block in its index.html).
 - Built ahead of phase 4: long-press (and menu) add from Gyokan, Kikitori and the hub's articles, and tasks that open their book, video or article. Not built: tasks completing themselves from reading or watching.
+- Today lists what was finished that day under "Completed today" (`doneOn`, `repeatedOn` in `queries.ts`), repeating tasks included; the list is empty again the next day and nothing is deleted. Kikitori marks videos watched (greyed, kept) from its hold menu, in the library, the feed and My playlists.
 - Phase 2, not built yet: the nightly job in `dandori-data` that folds old change files into `snapshot.json` (the app already reads a snapshot), the inbox folder, and Claude's own access. Todoist import was dropped: Jordan is starting from scratch.
 - Sync has only been run against a stand-in for GitHub in tests, never against the real API, and nothing has been tried on a real iPhone or iPad yet.
 
