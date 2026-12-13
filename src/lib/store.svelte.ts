@@ -1,6 +1,6 @@
 // Everything the screens show comes from here, and every edit goes through `commit`, which turns it into change
 // records, applies them, saves them, and remembers how to undo them. Sync (phase 2) will send and receive the same records.
-import type { Change, Completion, Due, Entity, Id, Label, Op, Priority, Project, Section, Task } from './types'
+import type { Change, Completion, Due, Entity, Id, Label, Link, Op, Priority, Project, Section, Task } from './types'
 import { INBOX } from './types'
 import { applyOp, applyOps, mergeEntity } from './merge'
 import { Clock } from './hlc'
@@ -159,7 +159,7 @@ export function openCount(projectId: Id, s: Snapshot = snap): number {
 // ---- tasks ----------------------------------------------------------------------------------------------------------
 export interface NewTask {
   content: string; description?: string; projectId?: Id; sectionId?: Id | null; parentId?: Id | null
-  priority?: Priority; labels?: Id[]; due?: Due | null
+  priority?: Priority; labels?: Id[]; due?: Due | null; link?: Link | null
 }
 export function addTask(t: NewTask): Id {
   const id = newId(), parent = t.parentId ? snap.byId.get(t.parentId) : undefined
@@ -167,7 +167,7 @@ export function addTask(t: NewTask): Id {
   const siblings = parent ? snap.children.get(parent.id) || [] : roots(projectId, sectionId)
   commit([set('task', id, {
     content: t.content, description: t.description ?? '', projectId, sectionId, parentId: parent ? parent.id : null,
-    order: after(lastOrder(siblings)), priority: t.priority ?? 4, labels: t.labels ?? [], due: t.due ?? null,
+    order: after(lastOrder(siblings)), priority: t.priority ?? 4, labels: t.labels ?? [], due: t.due ?? null, link: t.link ?? null,
     completedAt: null, createdAt: Date.now(), collapsed: false, deleted: false,
   })])
   return id
@@ -218,7 +218,7 @@ export function duplicateTask(id: Id): Id | null {
     content: x.content, description: x.description, projectId: x.projectId, sectionId: x.sectionId,
     parentId: x.id === id ? x.parentId : map.get(x.parentId!) ?? null,
     order: x.id === id ? betweenOrders(t.order, nextSib?.order ?? null) : x.order,
-    priority: x.priority, labels: [...x.labels], due: x.due ? { ...x.due } : null, completedAt: null, createdAt: Date.now(), collapsed: x.collapsed, deleted: false,
+    priority: x.priority, labels: [...x.labels], due: x.due ? { ...x.due } : null, link: x.link ? { ...x.link } : null, completedAt: null, createdAt: Date.now(), collapsed: x.collapsed, deleted: false,
   })), 'Task duplicated')
   return map.get(id)!
 }
@@ -262,6 +262,23 @@ export function nudgeSection(id: Id, to: 'up' | 'down'): void {
   if (order) commit([set('section', id, { order })])
 }
 export function toggleCollapsed(id: Id): void { const t = snap.byId.get(id); if (t) commit([set('task', id, { collapsed: !t.collapsed })]) }
+
+// ---- things sent over from the media apps ---------------------------------------------------------------------------------
+export interface InboxItem { kind: Link['kind']; title: string; date: string; url?: string; thumb?: string; ref?: Record<string, unknown> }
+/** The same book, video or article gives the same key, whichever app or day it was added from. */
+export const linkKey = (l: Link) => l.kind + ':' + (l.kind === 'book' ? [l.ref?.title, l.ref?.author, l.ref?.total].join('|') : l.url || JSON.stringify(l.ref ?? l.title))
+/** Turns items a media app left for us into tasks. An item already on the list for that day is not added twice. */
+export function addFromInbox(items: InboxItem[]): { added: number; skipped: number } {
+  let added = 0, skipped = 0
+  for (const it of items) {
+    if (!it || typeof it.title !== 'string' || !it.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(it.date || '') || !['book', 'video', 'article'].includes(it.kind)) continue
+    const link: Link = { kind: it.kind, title: it.title, ...(it.url ? { url: it.url } : {}), ...(it.thumb ? { thumb: it.thumb } : {}), ...(it.ref ? { ref: it.ref } : {}) }
+    const key = linkKey(link)
+    if (snap.tasks.some(t => !t.completedAt && t.link && t.due?.date === it.date && linkKey(t.link) === key)) { skipped++; continue }
+    addTask({ content: it.title.trim(), due: { date: it.date }, link }); added++
+  }
+  return { added, skipped }
+}
 
 // ---- projects, sections, labels ---------------------------------------------------------------------------------------
 export function addProject(f: { name: string; color?: string; parentId?: Id | null; favorite?: boolean }): Id {

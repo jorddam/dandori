@@ -5,6 +5,7 @@
   import { todayCount } from './lib/queries'
   import { startSync } from './lib/syncer.svelte'
   import { startGyokan } from './lib/gyokan.svelte'
+  import { startInbox } from './lib/inbox'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import Toast from './components/Toast.svelte'
@@ -23,7 +24,7 @@
 
   startUi()
   startGyokan()
-  void boot().then(startSync)
+  void boot().then(() => { startSync(); startInbox() })
 
   const r = $derived(ui.route)
   const d = $derived(data())

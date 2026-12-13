@@ -131,6 +131,19 @@ describe('store', () => {
     expect(task(a).labels).toEqual([])
   })
 
+  it('takes in a book, a video and an article from the media apps, once per day each', () => {
+    const video = { kind: 'video' as const, title: 'ep.014', date: T, url: 'https://jorddam.github.io/kikitori/v2/#/play/abc', ref: { hash: '#/play/abc' } }
+    const book = { kind: 'book' as const, title: 'ZOO', date: T, ref: { id: 'b1', title: 'ZOO', author: '乙一', total: 9000 } }
+    expect(S.addFromInbox([video, book, { kind: 'article', title: '記事', date: addDays(T, 1), url: 'https://example.com/a' }])).toEqual({ added: 3, skipped: 0 })
+    const t = S.data().tasks.find(x => x.link?.kind === 'video')!
+    expect([t.content, t.due?.date, t.link?.ref?.hash]).toEqual(['ep.014', T, '#/play/abc'])
+    expect(S.addFromInbox([video, { ...book, ref: { ...book.ref, id: 'other-device-id' } }])).toEqual({ added: 0, skipped: 2 })
+    expect(S.addFromInbox([{ ...video, date: addDays(T, 1) }]).added).toBe(1)
+    S.completeTask(t.id)
+    expect(S.addFromInbox([video]).added).toBe(1)
+    expect(S.addFromInbox([{ kind: 'video', title: '', date: T }, { kind: 'x', title: 'bad', date: T } as never, { kind: 'book', title: 'no date', date: 'soon' }])).toEqual({ added: 0, skipped: 0 })
+  })
+
   it('round-trips through a backup', async () => {
     const before = S.data().tasks.length, file = S.exportBackup()
     S.addTask({ content: 'made after the backup' })

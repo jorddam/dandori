@@ -34,12 +34,17 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 
 - Phase 1 is built and published. Not yet done from its list: drag to reorder and drag between days (reordering is by the Order buttons in a task and the section menu).
 - Phase 2, built: sync (`sync.ts`, run by `syncer.svelte.ts`, set up in Settings) and the Today panel inside Gyokan (`?embed=gyokan`, `gyokan.svelte.ts`, `Reading.svelte`; Gyokan's side is the `kyo` block in its index.html).
+- Built ahead of phase 4: long-press (and menu) add from Gyokan, Kikitori and the hub's articles, and tasks that open their book, video or article. Not built: tasks completing themselves from reading or watching.
 - Phase 2, not built yet: the nightly job in `dandori-data` that folds old change files into `snapshot.json` (the app already reads a snapshot), the inbox folder, and Claude's own access. Todoist import was dropped: Jordan is starting from scratch.
 - Sync has only been run against a stand-in for GitHub in tests, never against the real API, and nothing has been tried on a real iPhone or iPad yet.
 
 ## How the Gyokan panel talks to Gyokan
 
 Messages between the frame and its parent, same origin only. Gyokan sends `gyokan:today` (page goals, reading plan and the wording for them); the panel sends `dandori:ready`, `dandori:open-book` {id}, `dandori:replan`, `dandori:shelf`. Gyokan keeps drawing its own 今日 underneath and only swaps the panel in after `dandori:ready`.
+
+## How the media apps hand over tasks
+
+Gyokan (books), Kikitori v2 (videos) and the hub's articles page (jphub) share this site's storage. Each appends `{ kind: 'book' | 'video' | 'article', title, date: 'YYYY-MM-DD', url?, thumb?, ref? }` to the localStorage entry `dandori.inbox`; `inbox.ts` empties it (on start, on the `storage` event, on coming to the front) and `addFromInbox` makes tasks with a `link`. The same item is not added twice for one day. A linked task shows an Open button: inside Gyokan it asks the ereader to open the book (`dandori:open-book`) or the video (`dandori:open-video` {hash}); elsewhere it opens the web address.
 
 ## Phases
 

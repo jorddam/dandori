@@ -6,6 +6,7 @@
   import { inline } from '../lib/markdown'
   import { formatDate, formatTime } from '../lib/dates'
   import { describe } from '../lib/recurrence'
+  import { openLink } from '../lib/gyokan.svelte'
   import Icon from './Icon.svelte'
 
   let { task, depth = 0, tree = false, showProject = false, hideDate = false }:
@@ -48,7 +49,7 @@
       {#if showProject}<span class="proj">{projectName(task.projectId, d)}</span>{/if}
     </div>
     {#if task.description}<div class="desc">{task.description.split('\n')[0]}</div>{/if}
-    {#if (task.due && (!hideDate || task.due.time || task.due.recur)) || kids.length || task.labels.length}
+    {#if (task.due && (!hideDate || task.due.time || task.due.recur)) || kids.length || task.labels.length || task.link}
       <div class="meta">
         {#if task.due && !hideDate}
           <button class="due {dueKind}" onclick={pickDate}>
@@ -58,6 +59,11 @@
         {:else if task.due && hideDate && (task.due.time || task.due.recur)}
           <button class="due {dueKind}" onclick={pickDate}>
             {task.due.time ? formatTime(task.due.time) : ''}{#if task.due.recur}<Icon name="repeat" size={12} />{task.due.text || describe(task.due.recur)}{/if}
+          </button>
+        {/if}
+        {#if task.link}
+          <button class="open" onclick={e => { e.stopPropagation(); openLink(task) }}>
+            <Icon name={task.link.kind} size={14} />{task.link.kind === 'book' ? 'Open book' : task.link.kind === 'video' ? 'Open video' : 'Open article'}
           </button>
         {/if}
         {#if kids.length}<span class="bit"><Icon name="sub" size={13} />{doneKids}/{kids.length}</span>{/if}
@@ -92,6 +98,7 @@
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .7rem; margin-top: .2rem; font-size: .8rem; color: var(--dim); }
   .bit, .due { display: inline-flex; align-items: center; gap: .25rem; }
   .due { padding: .1rem 0; }
+  .open { display: inline-flex; align-items: center; gap: .3rem; color: var(--accent); border: 1px solid var(--line); border-radius: 999px; padding: .12rem .6rem; }
   .due.late { color: var(--warn); } .due.now { color: var(--ok); } .due.later { color: var(--p3); }
   .proj { color: var(--dim); font-size: .8rem; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

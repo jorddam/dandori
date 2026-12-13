@@ -9,6 +9,7 @@
   import Sheet from './Sheet.svelte'
   import Icon from './Icon.svelte'
   import TaskTree from './TaskTree.svelte'
+  import { openLink } from '../lib/gyokan.svelte'
 
   const d = $derived(data())
   const task = $derived(ui.detail ? d.byId.get(ui.detail) : undefined)
@@ -64,6 +65,12 @@
         {:else}<span class="dim">No date</span>{/if}
       </button>
     </div>
+    {#if task.link}
+      <div class="field">
+        <span class="name"><Icon name={task.link.kind} size={16} />{task.link.kind === 'book' ? 'Book' : task.link.kind === 'video' ? 'Video' : 'Article'}</span>
+        <button class="value link" onclick={() => openLink(task)}>{task.link.title || task.link.url || 'Open'}</button>
+      </div>
+    {/if}
     <div class="field">
       <span class="name"><Icon name="flag" size={16} />Priority</span>
       <div class="prios">
@@ -125,6 +132,7 @@
   .name { display: flex; align-items: center; gap: .45rem; color: var(--dim); width: 5.6rem; flex: none; font-size: .9rem; }
   .value { flex: 1; text-align: left; min-height: 2.6rem; }
   .late { color: var(--warn); }
+  .link { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   select { flex: 1; min-width: 0; border: 0; padding-left: 0; background: none; }
   .prios { display: flex; gap: .35rem; }
   .prios button { min-width: 2.6rem; height: 2rem; border-radius: 8px; border: 1px solid var(--line); color: var(--pc); font-weight: 600; font-size: .85rem; }

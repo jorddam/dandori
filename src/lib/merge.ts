@@ -6,7 +6,7 @@ import { INBOX } from './types'
 export function blank(type: EntityType, id: Id): Entity {
   const base = { id, deleted: false, _t: {} as Record<string, string> }
   switch (type) {
-    case 'task': return { ...base, type, content: '', description: '', projectId: INBOX, sectionId: null, parentId: null, order: 'V', priority: 4, labels: [], due: null, completedAt: null, createdAt: 0, collapsed: false }
+    case 'task': return { ...base, type, content: '', description: '', projectId: INBOX, sectionId: null, parentId: null, order: 'V', priority: 4, labels: [], due: null, link: null, completedAt: null, createdAt: 0, collapsed: false }
     case 'project': return { ...base, type, name: '', color: 'grey', parentId: null, order: 'V', favorite: false, archived: false, createdAt: 0 }
     case 'section': return { ...base, type, name: '', projectId: INBOX, order: 'V', collapsed: false }
     case 'label': return { ...base, type, name: '', color: 'grey', favorite: false, order: 'V' }

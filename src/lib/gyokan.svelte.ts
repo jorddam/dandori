@@ -22,3 +22,15 @@ export function startGyokan(): void {
   })
   say('dandori:ready')
 }
+
+import type { Task } from './types'
+import { notify, ui } from './ui.svelte'
+/** Opens what a task points at. Inside the ereader the book or video opens in place; elsewhere a web address opens in the browser. */
+export function openLink(t: Task): void {
+  const l = t.link
+  if (!l) return
+  const inside = ui.embed === 'gyokan' && window.parent !== window
+  if (l.kind === 'book') { if (inside) say('dandori:open-book', { id: l.ref?.id, sig: l.ref }); else notify('Open this book in Gyokan'); return }
+  if (l.kind === 'video' && inside && typeof l.ref?.hash === 'string') { say('dandori:open-video', { hash: l.ref.hash }); return }
+  if (l.url && /^https?:\/\//.test(l.url)) window.open(l.url, '_blank', 'noopener')
+}
