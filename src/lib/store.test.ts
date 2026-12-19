@@ -201,6 +201,24 @@ describe('store', () => {
     expect(S.projectSummary(S.data().projectById.get(p)!)).toBe('')
   })
 
+  it('puts a dragged task between its new neighbours, and spreads a list whose positions collided', () => {
+    const p = S.addProject({ name: 'Drag' })
+    const [a, b, c] = ['a', 'b', 'c'].map(n => S.addTask({ content: n, projectId: p }))
+    const names = () => S.roots(p, null).map(t => t.content).join('')
+    S.placeTask(c, [c, a, b]); expect(names()).toBe('cab')
+    S.placeTask(c, [a, c, b]); expect(names()).toBe('acb')
+    S.placeTask(a, [c, b, a]); expect(names()).toBe('cba')
+    S.updateTask(a, { order: 'V' }); S.updateTask(b, { order: 'V' }); S.updateTask(c, { order: 'V' })
+    S.placeTask(b, [a, b, c]); expect(names()).toBe('abc')
+  })
+
+  it('puts a dragged sub-project in its new place among its siblings', () => {
+    const top = S.addProject({ name: 'Drag area' })
+    const [x, y, z] = ['x', 'y', 'z'].map(n => S.addProject({ name: n, parentId: top }))
+    S.placeProject(z, [z, x, y])
+    expect(S.childProjects(top).map(q => q.name).join('')).toBe('zxy')
+  })
+
   it('round-trips through a backup', async () => {
     const before = S.data().tasks.length, file = S.exportBackup()
     S.addTask({ content: 'made after the backup' })

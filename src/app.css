@@ -55,3 +55,12 @@ code { background: var(--raise); padding: .05em .35em; border-radius: 4px; font-
 .group > .head .link { color: var(--accent); font-weight: 500; font-size: .9rem; padding: .3rem .4rem; }
 .add-line { display: flex; align-items: center; gap: .55rem; color: var(--dim); padding: .6rem .2rem; width: 100%; text-align: left; }
 .add-line:hover { color: var(--accent); }
+
+/* drag to reorder (sortable.ts): rows slide aside while one is lifted; text is not selectable mid-drag */
+[data-sort-id] { -webkit-touch-callout: none; }
+@media (pointer: coarse) { [data-sort-id] { -webkit-user-select: none; user-select: none; } }
+.sort-active { -webkit-user-select: none; user-select: none; cursor: grabbing; }
+.sort-active > [data-sort-id] { transition: transform .15s ease; }
+.sort-active > .sort-lift { position: relative; z-index: 20; transition: none; background: var(--panel); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35); }
+@media (prefers-reduced-motion: reduce) { .sort-active > [data-sort-id] { transition: none; } }

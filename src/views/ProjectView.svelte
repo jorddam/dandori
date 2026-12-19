@@ -2,7 +2,8 @@
   import type { Project, Section } from '../lib/types'
   import { COLORS, INBOX } from '../lib/types'
   import { ui, go, type MenuItem } from '../lib/ui.svelte'
-  import { childProjects, data, deleteProject, deleteSection, nudgeProject, nudgeSection, openCountDeep, projectPath, projectSummary, roots, updateProject, updateSection } from '../lib/store.svelte'
+  import { childProjects, data, deleteProject, deleteSection, nudgeProject, nudgeSection, openCountDeep, placeProject, projectPath, projectSummary, roots, updateProject, updateSection } from '../lib/store.svelte'
+  import { sortable } from '../lib/sortable'
   import { notes } from '../lib/markdown'
   import Icon from '../components/Icon.svelte'
   import TaskTree from '../components/TaskTree.svelte'
@@ -107,12 +108,12 @@
       <section class="group">
         <div class="head"><span class="grow">Sub-projects <span class="count">{subs.length}</span></span>
           <button class="icon-btn" onclick={() => (ui.edit = { kind: 'project', parentId: id })} aria-label="Add sub-project"><Icon name="plus" size={18} /></button></div>
-        <ol class="subs">
+        <ol class="subs" use:sortable={{ onsort: placeProject }}>
           {#each subs as p (p.id)}
             {@const n = openCountDeep(p.id, d)}
             {@const kids = childProjects(p.id, d).filter(x => !x.archived).length}
-            <li>
-              <a href="#/project/{p.id}">
+            <li data-sort-id={p.id}>
+              <a href="#/project/{p.id}" draggable="false">
                 <span class="dot" style:background={COLORS[p.color]}></span>
                 <span class="txt"><span class="nm">{p.name}</span>{#if projectSummary(p)}<small>{projectSummary(p)}</small>{/if}</span>
                 {#if kids}<span class="kids">{kids} sub</span>{/if}

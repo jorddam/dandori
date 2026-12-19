@@ -280,6 +280,25 @@ export function nudgeTask(id: Id, to: 'up' | 'down' | 'top'): void {
   else if (to === 'down' && i >= 0 && i < list.length - 1) order = betweenOrders(list[i + 1].order, list[i + 2]?.order ?? null)
   if (order) commit([set('task', id, { order })])
 }
+/** A position for `id` between its new neighbours in `ids`. When the neighbours have no room between them (two rows that
+ *  were given the same position on different devices), the whole list gets fresh positions instead. */
+function dropChanges(e: 'task' | 'project', id: Id, ids: Id[], orderOf: (x: Id) => string | undefined): Change[] {
+  const k = ids.indexOf(id)
+  if (k < 0) return []
+  const prev = k > 0 ? orderOf(ids[k - 1]) ?? null : null, next = k < ids.length - 1 ? orderOf(ids[k + 1]) ?? null : null
+  if (prev == null || next == null || prev < next) {
+    const order = betweenOrders(prev, next)
+    return order === orderOf(id) ? [] : [set(e, id, { order })]
+  }
+  const out: Change[] = []
+  let last: string | null = null
+  for (const x of ids) { last = after(last); if (orderOf(x) !== last) out.push(set(e, x, { order: last })) }
+  return out
+}
+/** Puts a dragged task in its new place. `ids` is its list of open neighbours, itself included, in the new order. */
+export function placeTask(id: Id, ids: Id[]): void { commit(dropChanges('task', id, ids, x => snap.byId.get(x)?.order)) }
+/** Puts a dragged project in its new place among its siblings. */
+export function placeProject(id: Id, ids: Id[]): void { commit(dropChanges('project', id, ids, x => snap.projectById.get(x)?.order)) }
 export function nudgeSection(id: Id, to: 'up' | 'down'): void {
   const s = snap.sections.find(x => x.id === id)
   if (!s) return
