@@ -1,12 +1,25 @@
 <script lang="ts">
   import { COLORS, INBOX } from '../lib/types'
-  import { ui } from '../lib/ui.svelte'
-  import { data, openCount } from '../lib/store.svelte'
+  import { ui, isFolded, toggleFold, foldRev } from '../lib/ui.svelte'
+  import { data, openCount, openCountDeep } from '../lib/store.svelte'
   import { projectTree, todayCount } from '../lib/queries'
   import Icon from './Icon.svelte'
 
   const d = $derived(data())
-  const tree = $derived(projectTree(d))
+  // the tree with folded branches left out; each row knows whether it has sub-projects to fold
+  const tree = $derived.by(() => {
+    void foldRev.n
+    const all = projectTree(d), out: { project: (typeof all)[number]['project']; depth: number; kids: boolean; folded: boolean }[] = []
+    let hideBelow = Infinity
+    all.forEach((x, i) => {
+      if (x.depth > hideBelow) return
+      hideBelow = Infinity
+      const kids = all[i + 1]?.depth > x.depth, folded = kids && isFolded(x.project.id, x.depth)
+      out.push({ ...x, kids, folded })
+      if (folded) hideBelow = x.depth
+    })
+    return out
+  })
   const archived = $derived(projectTree(d, true))
   const favProjects = $derived(d.projects.filter(p => p.favorite && !p.archived))
   const favLabels = $derived(d.labels.filter(l => l.favorite))
@@ -32,10 +45,16 @@
   {/if}
 
   <h3>Projects<button class="icon-btn" onclick={() => (ui.edit = { kind: 'project' })} aria-label="Add project"><Icon name="plus" size={18} /></button></h3>
-  {#each tree as { project: p, depth } (p.id)}
-    <a href="#/project/{p.id}" class:at={at('project', p.id)} style:padding-left="{0.6 + depth * 1.1}rem">
-      <span class="dot" style:background={COLORS[p.color]}></span><span class="grow">{p.name}</span>{#if openCount(p.id, d)}<i>{openCount(p.id, d)}</i>{/if}
-    </a>
+  {#each tree as { project: p, depth, kids, folded } (p.id)}
+    {@const n = folded ? openCountDeep(p.id, d) : openCount(p.id, d)}
+    <div class="prow" style:padding-left="{depth * 1.1}rem">
+      {#if kids}
+        <button class="twist" class:shut={folded} onclick={() => toggleFold(p.id, depth)} aria-label={folded ? 'Show sub-projects' : 'Hide sub-projects'} aria-expanded={!folded}><Icon name="down" size={15} /></button>
+      {:else}<span class="twist"></span>{/if}
+      <a href="#/project/{p.id}" class:at={at('project', p.id)}>
+        <span class="dot" style:background={COLORS[p.color]}></span><span class="grow">{p.name}</span>{#if n}<i>{n}</i>{/if}
+      </a>
+    </div>
   {:else}
     <p class="hint">No projects yet.</p>
   {/each}
@@ -72,4 +91,8 @@
   .hint { color: var(--dim); font-size: .85rem; padding: .2rem .6rem; }
   .fold { color: var(--dim); font-size: .9rem; width: 100%; }
   .dot { margin: 0 .25rem; }
+  .prow { display: flex; align-items: center; }
+  .prow a { flex: 1; min-width: 0; padding-left: .2rem; }
+  .twist { width: 1.5rem; height: 2.6rem; display: grid; place-items: center; color: var(--dim); flex: none; transition: transform .15s; }
+  .twist.shut { transform: rotate(-90deg); }
 </style>

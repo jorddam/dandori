@@ -39,6 +39,7 @@ export interface Task extends Base {
 }
 export interface Project extends Base {
   type: 'project'; name: string; color: string; parentId: Id | null; order: string; favorite: boolean; archived: boolean; createdAt: number
+  description: string        // notes shown at the top of the project page; its first line is the summary shown in lists
 }
 export interface Section extends Base { type: 'section'; name: string; projectId: Id; order: string; collapsed: boolean }
 export interface Label extends Base { type: 'label'; name: string; color: string; favorite: boolean; order: string }

@@ -24,6 +24,19 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 - `npm test`, `npm run check` and `npm run build` must pass before a push to `main`; the deploy workflow runs all three.
 - Comments say why, in plain words.
 
+## Projects nest
+
+- Projects nest to any depth (`parentId`). A project page shows, in order: the trail of projects above it, its notes, its sub-projects (in order, with open-task counts through every level), then its own tasks and sections.
+- Order among siblings is priority: Move up, Move down and Move to the top in the project and sub-project menus (`nudgeProject`).
+- `description` holds a project's notes: Markdown with `#` headings and `-` lists (`notes()` in `markdown.ts`). The first line is the summary shown under the name in lists. Projects saved before this field existed read as having no notes.
+- The side list folds branches; the folds are kept per device in `dandori.folds`. A project with sub-projects starts folded below the top level.
+
+## Claude's access
+
+- `tools/claude.mjs` reads a local clone of `dandori-data` (snapshot, then every change file) and writes Claude's changes as one stamped file in `ops/claude/`. `read` prints the project tree with open tasks, `dump` prints every record, `write` takes a JSON list of `{e, k, f}` changes. Claude commits and pushes that file to `dandori-data`; the app takes it in on its next sync.
+- Claude uses readable ids for what it creates (for example `cae-wb-7` for a project, `cae-wb-7-t1` for a task) so later chats can refer to them.
+- Jordan's work CAE project ideas live under the project `CAE projects` (`cae`): projects, then analyses as sub-projects, then tasks. Their notes follow the CAE template described in its own notes.
+
 ## Where things are
 
 - `src/lib/`: no screens. `parse.ts` (quick add and date phrases), `recurrence.ts` (repeat engine), `merge.ts` + `hlc.ts` (change records and their stamps), `order.ts` (list positions), `db.ts` (IndexedDB), `store.svelte.ts` (all data and every action; edits go through `commit`), `queries.ts` (the lists pages show), `ui.svelte.ts` (route, open sheets, per-device settings).
@@ -36,7 +49,7 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 - Phase 2, built: sync (`sync.ts`, run by `syncer.svelte.ts`, set up in Settings) and the Today panel inside Gyokan (`?embed=gyokan`, `gyokan.svelte.ts`, `Reading.svelte`; Gyokan's side is the `kyo` block in its index.html).
 - Built ahead of phase 4: long-press (and menu) add from Gyokan, Kikitori, the hub's articles and the hub's game library, and tasks that open their book, video, article or game. Not built: tasks completing themselves from reading or watching.
 - Today lists what was finished that day under "Completed today" (`doneOn`, `repeatedOn` in `queries.ts`), repeating tasks included; the list is empty again the next day and nothing is deleted. Kikitori marks videos watched (greyed, kept) from its hold menu, in the library, the feed and My playlists.
-- Phase 2, not built yet: the nightly job in `dandori-data` that folds old change files into `snapshot.json` (the app already reads a snapshot), the inbox folder, and Claude's own access. Todoist import was dropped: Jordan is starting from scratch.
+- Phase 2, not built yet: the nightly job in `dandori-data` that folds old change files into `snapshot.json` (the app already reads a snapshot) and the inbox folder. Claude's access is `tools/claude.mjs` (see above). Todoist import was dropped: Jordan is starting from scratch.
 - Sync has only been run against a stand-in for GitHub in tests, never against the real API, and nothing has been tried on a real iPhone or iPad yet.
 
 ## How the Gyokan panel talks to Gyokan

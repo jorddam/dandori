@@ -16,3 +16,18 @@ export function inline(src: string): string {
 }
 /** A description: the same inline rules, with line breaks kept. */
 export const block = (src: string) => src.split('\n').map(inline).join('<br>')
+/** Project notes: the inline rules, plus "# heading" lines and "- item" lists, so a project can carry a filled-in template. */
+export function notes(src: string): string {
+  const out: string[] = []
+  let list = false
+  const close = () => { if (list) { out.push('</ul>'); list = false } }
+  for (const line of src.replace(/\r\n?/g, '\n').split('\n')) {
+    const h = /^(#{1,3})\s+(.*)$/.exec(line), li = /^\s*[-*]\s+(.*)$/.exec(line)
+    if (h) { close(); out.push(`<h4>${inline(h[2])}</h4>`) }
+    else if (li) { if (!list) { out.push('<ul>'); list = true } out.push(`<li>${inline(li[1])}</li>`) }
+    else if (!line.trim()) close()
+    else { close(); out.push(`<p>${inline(line)}</p>`) }
+  }
+  close()
+  return out.join('')
+}

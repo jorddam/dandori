@@ -155,6 +155,32 @@ export function openCount(projectId: Id, s: Snapshot = snap): number {
   for (const t of s.tasks) if (t.projectId === projectId && !t.completedAt && !isNote(t)) n++
   return n
 }
+/** A project and every project below it, at any depth. */
+export function projectAndBelow(id: Id, s: Snapshot = snap): Set<Id> {
+  const ids = new Set<Id>([id])
+  for (let grew = true; grew;) { grew = false; for (const p of s.projects) if (p.parentId && ids.has(p.parentId) && !ids.has(p.id)) { ids.add(p.id); grew = true } }
+  return ids
+}
+/** Open tasks in a project and in its sub-projects that are still in use: the number a sub-project row shows. */
+export function openCountDeep(projectId: Id, s: Snapshot = snap): number {
+  const ids = projectAndBelow(projectId, s)
+  for (const id of [...ids]) if (id !== projectId && s.projectById.get(id)?.archived) for (const x of projectAndBelow(id, s)) ids.delete(x)
+  let n = 0
+  for (const t of s.tasks) if (ids.has(t.projectId) && !t.completedAt && !isNote(t)) n++
+  return n
+}
+/** The projects above this one, outermost first: the trail shown over a sub-project's name. */
+export function projectPath(id: Id, s: Snapshot = snap): Project[] {
+  const out: Project[] = [], seen = new Set<Id>([id])
+  for (let p = s.projectById.get(id); p?.parentId && !seen.has(p.parentId);) {
+    const up = s.projectById.get(p.parentId)
+    if (!up) break
+    out.unshift(up); seen.add(up.id); p = up
+  }
+  return out
+}
+/** The first line of a project's notes, shown under its name in lists. */
+export const projectSummary = (p: Project) => (p.description ?? '').split('\n', 1)[0].replace(/^#+\s*/, '').trim()
 
 // ---- tasks ----------------------------------------------------------------------------------------------------------
 export interface NewTask {
@@ -282,16 +308,27 @@ export function addFromInbox(items: InboxItem[]): { added: number; skipped: numb
 }
 
 // ---- projects, sections, labels ---------------------------------------------------------------------------------------
-export function addProject(f: { name: string; color?: string; parentId?: Id | null; favorite?: boolean }): Id {
+export function addProject(f: { name: string; color?: string; parentId?: Id | null; favorite?: boolean; description?: string }): Id {
   const id = newId()
   commit([set('project', id, { name: f.name, color: f.color ?? 'grey', parentId: f.parentId ?? null, favorite: !!f.favorite, archived: false,
-    order: after(lastOrder(snap.projects)), createdAt: Date.now(), deleted: false })])
+    order: after(lastOrder(childProjects(f.parentId ?? null))), createdAt: Date.now(), description: f.description ?? '', deleted: false })])
   return id
+}
+/** Moves a project one place up or down among the projects that share its parent, or to the top of them. Order is priority. */
+export function nudgeProject(id: Id, to: 'up' | 'down' | 'top'): void {
+  const p = snap.projectById.get(id)
+  if (!p) return
+  const up = p.parentId && snap.projectById.has(p.parentId) ? p.parentId : null
+  const list = childProjects(up).filter(x => x.archived === p.archived), i = list.findIndex(x => x.id === id)
+  let order: string | null = null
+  if (to === 'top' && i > 0) order = before(list[0].order)
+  else if (to === 'up' && i > 0) order = betweenOrders(list[i - 2]?.order ?? null, list[i - 1].order)
+  else if (to === 'down' && i >= 0 && i < list.length - 1) order = betweenOrders(list[i + 1].order, list[i + 2]?.order ?? null)
+  if (order) commit([set('project', id, { order })])
 }
 export function updateProject(id: Id, f: Partial<Project>, label?: string): void { if (snap.projectById.has(id)) commit([set('project', id, f as Record<string, unknown>)], label) }
 export function deleteProject(id: Id): void {
-  const ids = new Set<Id>([id])
-  for (let grew = true; grew;) { grew = false; for (const p of snap.projects) if (p.parentId && ids.has(p.parentId) && !ids.has(p.id)) { ids.add(p.id); grew = true } }
+  const ids = projectAndBelow(id)
   commit([
     ...[...ids].map(p => set('project', p, { deleted: true })),
     ...snap.sections.filter(s => ids.has(s.projectId)).map(s => set('section', s.id, { deleted: true })),
