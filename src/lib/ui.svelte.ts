@@ -69,3 +69,15 @@ function loadPrefs(): Prefs {
 }
 export const prefs = $state<Prefs>(loadPrefs())
 export function savePrefs(): void { try { localStorage.setItem('dandori.prefs', JSON.stringify(prefs)) } catch { /* private mode: the choice lasts for this visit */ } }
+
+// ---- which project branches are folded in the side list, kept per device -----------------------------------------------
+// A project with sub-projects starts folded below the top level, so a deep tree stays short until it is opened.
+function loadFolds(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem('dandori.folds') || '{}') } catch { return {} } }
+export const folds = $state<Record<string, boolean>>(loadFolds())
+export const foldRev = $state({ n: 0 })         // bumped on every fold, so lists built from folds redraw
+export const isFolded = (id: Id, depth: number) => folds[id] ?? depth > 0
+export function toggleFold(id: Id, depth: number): void {
+  folds[id] = !isFolded(id, depth)
+  foldRev.n++
+  try { localStorage.setItem('dandori.folds', JSON.stringify(folds)) } catch { /* private mode: lasts for this visit */ }
+}

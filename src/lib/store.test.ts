@@ -168,6 +168,39 @@ describe('store', () => {
     expect(S.data().completions.some(c => c.taskId === a)).toBe(false)
   })
 
+  it('nests projects, lists them in order under their parent, and reorders only among siblings', () => {
+    const top = S.addProject({ name: 'Area' })
+    const a = S.addProject({ name: 'A', parentId: top, description: 'Planned · Static\n\n## Notes' })
+    const b = S.addProject({ name: 'B', parentId: top }), c = S.addProject({ name: 'C', parentId: top })
+    const a1 = S.addProject({ name: 'A1', parentId: a })
+    const kids = () => S.childProjects(top).map(p => p.name)
+    expect(kids()).toEqual(['A', 'B', 'C'])
+    S.nudgeProject(c, 'top')
+    expect(kids()).toEqual(['C', 'A', 'B'])
+    S.nudgeProject(c, 'down')
+    expect(kids()).toEqual(['A', 'C', 'B'])
+    S.nudgeProject(a1, 'up')                     // alone among its siblings: nothing moves
+    expect(S.childProjects(a).map(p => p.name)).toEqual(['A1'])
+    expect(S.projectPath(a1).map(p => p.name)).toEqual(['Area', 'A'])
+    expect(S.projectSummary(S.data().projectById.get(a)!)).toBe('Planned · Static')
+  })
+
+  it('counts open tasks through every level of sub-projects, leaving archived ones out', () => {
+    const top = S.addProject({ name: 'Deep' }), mid = S.addProject({ name: 'Mid', parentId: top }), low = S.addProject({ name: 'Low', parentId: mid })
+    S.addTask({ content: 'x', projectId: top }); S.addTask({ content: 'y', projectId: mid }); S.addTask({ content: 'z', projectId: low })
+    const done = S.addTask({ content: 'done', projectId: low }); S.completeTask(done)
+    expect(S.openCount(top)).toBe(1)
+    expect(S.openCountDeep(top)).toBe(3)
+    S.updateProject(mid, { archived: true })
+    expect(S.openCountDeep(top)).toBe(1)
+  })
+
+  it('reads a project saved before notes existed as having none', () => {
+    const p = S.addProject({ name: 'Old' })
+    S.updateProject(p, { description: undefined as unknown as string })
+    expect(S.projectSummary(S.data().projectById.get(p)!)).toBe('')
+  })
+
   it('round-trips through a backup', async () => {
     const before = S.data().tasks.length, file = S.exportBackup()
     S.addTask({ content: 'made after the backup' })

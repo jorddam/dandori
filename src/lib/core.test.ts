@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Clock } from './hlc'
 import { after, before, between } from './order'
 import { applyOp, applyOps } from './merge'
-import { block, inline } from './markdown'
+import { block, inline, notes } from './markdown'
 import { addDays, addMonths, formatDate, formatTime, weekday, weekNumber } from './dates'
 import type { Entity, Op, Task } from './types'
 
@@ -102,5 +102,10 @@ describe('markdown', () => {
     expect(inline('<img src=x onerror=alert(1)>')).toBe('&lt;img src=x onerror=alert(1)&gt;')
     expect(inline('[x](javascript:alert(1))')).toBe('[x](javascript:alert(1))')
     expect(block('a\n<b>')).toBe('a<br>&lt;b&gt;')
+  })
+  it('renders project notes with headings and lists, still escaped', () => {
+    expect(notes('Planned · Static\n\n## Objective\nFind the **worst** spot\n- one\n- <two>\nafter'))
+      .toBe('<p>Planned · Static</p><h4>Objective</h4><p>Find the <strong>worst</strong> spot</p><ul><li>one</li><li>&lt;two&gt;</li></ul><p>after</p>')
+    expect(notes('# <script>x</script>')).toBe('<h4>&lt;script&gt;x&lt;/script&gt;</h4>')
   })
 })

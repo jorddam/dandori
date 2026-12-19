@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { Section } from '../lib/types'
+  import type { Project, Section } from '../lib/types'
   import { COLORS, INBOX } from '../lib/types'
   import { ui, go, type MenuItem } from '../lib/ui.svelte'
-  import { data, deleteProject, deleteSection, nudgeSection, roots, updateProject, updateSection } from '../lib/store.svelte'
+  import { childProjects, data, deleteProject, deleteSection, nudgeProject, nudgeSection, openCountDeep, projectPath, projectSummary, roots, updateProject, updateSection } from '../lib/store.svelte'
+  import { notes } from '../lib/markdown'
   import Icon from '../components/Icon.svelte'
   import TaskTree from '../components/TaskTree.svelte'
 
@@ -17,6 +18,28 @@
   const list = (sectionId: string | null) => { const all = roots(id, sectionId, d); return [...all.filter(t => !t.completedAt), ...(showDone ? all.filter(t => t.completedAt) : [])] }
   const openIn = (sectionId: string | null) => roots(id, sectionId, d).filter(t => !t.completedAt).length
   const total = $derived(d.tasks.filter(t => t.projectId === id && !t.completedAt).length)
+  // the layer between a project and its tasks: the sub-projects, in priority order, and the project's own notes
+  const trail = $derived(project ? projectPath(id, d) : [])
+  const subs = $derived(childProjects(id, d).filter(p => p.archived === !!project?.archived))
+  const text = $derived(project?.description ?? '')
+  let editing = $state(false), draft = $state(''), open = $state(false)
+  let notesEl: HTMLTextAreaElement | undefined = $state()
+  $effect(() => { void id; editing = false; open = false })     // another project opened
+  $effect(() => { if (editing) { notesEl?.focus(); fit() } })
+  const long = $derived(text.split('\n').length > 8 || text.length > 600)
+  function fit() { if (notesEl) { notesEl.style.height = 'auto'; notesEl.style.height = notesEl.scrollHeight + 2 + 'px' } }
+  function editNotes() { draft = text; editing = true }
+  function saveNotes() { if (project && draft !== text) updateProject(id, { description: draft }); editing = false }
+  function subMenu(p: Project) {
+    ui.menu = { title: p.name, items: [
+      { label: 'Move up', icon: 'up', run: () => nudgeProject(p.id, 'up') },
+      { label: 'Move down', icon: 'down', run: () => nudgeProject(p.id, 'down') },
+      { label: 'Move to the top', icon: 'up', run: () => nudgeProject(p.id, 'top') },
+      { label: 'Edit sub-project', icon: 'edit', run: () => (ui.edit = { kind: 'project', id: p.id }) },
+      { label: 'Add sub-project inside it', icon: 'folder', run: () => (ui.edit = { kind: 'project', parentId: p.id }) },
+      { label: p.archived ? 'Bring back from archive' : 'Archive sub-project', icon: 'archive', run: () => updateProject(p.id, { archived: !p.archived }, p.archived ? 'Project restored' : 'Project archived') },
+    ] }
+  }
 
   function menu() {
     const items: MenuItem[] = [
@@ -25,7 +48,10 @@
     ]
     if (project) items.push(
       { label: 'Edit project', icon: 'edit', run: () => (ui.edit = { kind: 'project', id }) },
+      { label: text ? 'Edit notes' : 'Add notes', icon: 'edit', run: editNotes },
       { label: 'Add sub-project', icon: 'folder', run: () => (ui.edit = { kind: 'project', parentId: id }) },
+      { label: 'Move up', icon: 'up', run: () => nudgeProject(id, 'up') },
+      { label: 'Move down', icon: 'down', run: () => nudgeProject(id, 'down') },
       { label: project.favorite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => updateProject(id, { favorite: !project.favorite }) },
       { label: project.archived ? 'Bring back from archive' : 'Archive project', icon: 'archive', run: () => updateProject(id, { archived: !project.archived }, project.archived ? 'Project restored' : 'Project archived') },
       { label: 'Delete project', icon: 'trash', danger: true, run: () => { deleteProject(id); go('#/inbox') } },
@@ -49,10 +75,55 @@
     {#if exists}<button class="icon-btn" onclick={menu} aria-label="Project menu"><Icon name="more" /></button>{/if}
   </header>
 
+  {#if trail.length}
+    <nav class="trail" aria-label="Inside">
+      {#each trail as p, i (p.id)}{#if i}<span class="sep">›</span>{/if}<a href="#/project/{p.id}">{p.name}</a>{/each}
+    </nav>
+  {/if}
+
   {#if !exists}
     <div class="empty"><b>This project is gone</b>It was deleted. <a href="#/inbox">Go to the Inbox</a></div>
   {:else}
     {#if project?.archived}<p class="banner">Archived. Its tasks are hidden from Today, Upcoming and search.</p>{/if}
+
+    {#if editing}
+      <div class="notes edit">
+        <textarea bind:this={notesEl} bind:value={draft} oninput={fit} onblur={saveNotes} rows="4" aria-label="Project notes"
+          placeholder="Notes: the first line is the summary shown in lists. Use # for headings and - for lists."></textarea>
+        <div class="row"><span class="hint">Saved when you leave the box.</span><button class="btn" onmousedown={e => e.preventDefault()} onclick={saveNotes}>Done</button></div>
+      </div>
+    {:else if text.trim()}
+      <div class="notes" class:clip={long && !open}>
+        <!-- notes() escapes everything first, so a note can never run as HTML -->
+        <div class="body">{@html notes(text)}</div>
+        <div class="row">
+          {#if long}<button class="link" onclick={() => (open = !open)}>{open ? 'Show less' : 'Show all notes'}</button>{/if}
+          <span class="grow"></span><button class="link" onclick={editNotes}>Edit notes</button>
+        </div>
+      </div>
+    {/if}
+
+    {#if subs.length}
+      <section class="group">
+        <div class="head"><span class="grow">Sub-projects <span class="count">{subs.length}</span></span>
+          <button class="icon-btn" onclick={() => (ui.edit = { kind: 'project', parentId: id })} aria-label="Add sub-project"><Icon name="plus" size={18} /></button></div>
+        <ol class="subs">
+          {#each subs as p (p.id)}
+            {@const n = openCountDeep(p.id, d)}
+            {@const kids = childProjects(p.id, d).filter(x => !x.archived).length}
+            <li>
+              <a href="#/project/{p.id}">
+                <span class="dot" style:background={COLORS[p.color]}></span>
+                <span class="txt"><span class="nm">{p.name}</span>{#if projectSummary(p)}<small>{projectSummary(p)}</small>{/if}</span>
+                {#if kids}<span class="kids">{kids} sub</span>{/if}
+                {#if n}<i>{n}</i>{/if}
+              </a>
+              <button class="icon-btn" onclick={() => subMenu(p)} aria-label="Sub-project menu"><Icon name="more" size={18} /></button>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {/if}
     <TaskTree tasks={list(null)} {showDone} />
     <button class="add-line" onclick={() => (ui.quickAdd = { projectId: id })}><Icon name="plus" size={18} />Add task</button>
 
@@ -70,7 +141,7 @@
       </section>
     {/each}
 
-    {#if !total && !sections.length}
+    {#if !total && !sections.length && !subs.length && !text.trim()}
       <div class="empty"><b>{id === INBOX ? 'Your Inbox is empty' : 'Nothing here yet'}</b>{id === INBOX ? 'Tasks you add without a project land here.' : 'Add the first task with the + button.'}</div>
     {/if}
   {/if}
@@ -81,4 +152,31 @@
   .twist.shut { transform: rotate(-90deg); }
   .banner { background: var(--raise); border-radius: 10px; padding: .6rem .8rem; color: var(--dim); font-size: .9rem; margin-bottom: .5rem; }
   header .dot { width: .85rem; height: .85rem; margin-right: .2rem; }
+  .trail { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: .85rem; margin: -.2rem 0 .4rem; }
+  .trail a { color: var(--dim); text-decoration: none; }
+  .trail a:hover { color: var(--accent); }
+  .trail .sep { color: var(--dim); opacity: .6; }
+  .notes { background: var(--raise); border-radius: 12px; padding: .7rem .9rem .4rem; margin: .3rem 0 .6rem; }
+  .notes .body { font-size: .93rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .notes.clip .body { max-height: 11rem; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+  .notes .body :global(h4) { font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin: .8rem 0 .2rem; font-weight: 600; }
+  .notes .body :global(h4:first-child) { margin-top: 0; }
+  .notes .body :global(p) { margin: .15rem 0; }
+  .notes .body :global(ul) { margin: .2rem 0; padding-left: 1.2rem; }
+  .notes .body :global(a) { color: var(--accent); }
+  .notes .row { display: flex; align-items: center; gap: .5rem; min-height: 2.4rem; }
+  .notes .grow { flex: 1; }
+  .notes .link { color: var(--accent); font-size: .88rem; padding: .3rem 0; }
+  .notes .hint { flex: 1; color: var(--dim); font-size: .82rem; }
+  .notes.edit textarea { width: 100%; min-height: 8rem; resize: none; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 9px;
+    padding: .6rem .7rem; font: inherit; font-size: 16px; line-height: 1.45; }
+  .subs { list-style: none; margin: 0; padding: 0; }
+  .subs li { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .subs a { flex: 1; min-width: 0; display: flex; align-items: center; gap: .65rem; padding: .55rem .2rem; min-height: 3.2rem; color: var(--text); text-decoration: none; }
+  .subs a:hover .nm { color: var(--accent); }
+  .subs .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .subs .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subs small { color: var(--dim); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subs .kids { color: var(--dim); font-size: .78rem; border: 1px solid var(--line); border-radius: 99px; padding: 0 .45rem; flex: none; }
+  .subs i { font-style: normal; color: var(--dim); font-size: .85rem; flex: none; min-width: 1.2rem; text-align: right; }
 </style>
