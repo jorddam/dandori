@@ -45,7 +45,8 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 
 ## State of the build
 
-- Phase 1 is built and published. Not yet done from its list: drag to reorder and drag between days (reordering is by the Order buttons in a task and the section menu).
+- Phase 1 is built and published. Not yet done from its list: drag between days.
+- Drag to reorder (`sortable.ts`, a Svelte action on any list whose children carry `data-sort-id`): tasks in a project or the Inbox, sub-tasks in a task, and the sub-project list on a project page. A mouse drags after moving a few pixels; a finger presses and holds (350 ms), so a swipe still scrolls. A task carries its sub-tasks; completed tasks stay put. It reorders within one list only: not between sections, not in or out of a parent task, and not on Today or Upcoming, whose order comes from time and priority. The Order buttons in a task remain.
 - Phase 2, built: sync (`sync.ts`, run by `syncer.svelte.ts`, set up in Settings) and the Today panel inside Gyokan (`?embed=gyokan`, `gyokan.svelte.ts`, `Reading.svelte`; Gyokan's side is the `kyo` block in its index.html).
 - Built ahead of phase 4: long-press (and menu) add from Gyokan, Kikitori, the hub's articles and the hub's game library, and tasks that open their book, video, article or game. Not built: tasks completing themselves from reading or watching.
 - Today lists what was finished that day under "Completed today" (`doneOn`, `repeatedOn` in `queries.ts`), repeating tasks included; the list is empty again the next day and nothing is deleted. Kikitori marks videos watched (greyed, kept) from its hold menu, in the library, the feed and My playlists.
