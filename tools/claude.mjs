@@ -53,7 +53,7 @@ function outline(ents) {
   const walk = (parent, depth) => {
     for (const p of projects.filter(p => (p.parentId && ids.has(p.parentId) ? p.parentId : null) === parent)) {
       const pad = '  '.repeat(depth), summary = (p.description || '').split('\n', 1)[0]
-      lines.push(`${pad}${p.archived ? '(archived) ' : ''}${p.name} [${p.id}] order=${p.order}${summary ? ' — ' + summary : ''}`)
+      lines.push(`${pad}${p.archived ? '(archived) ' : ''}${p.completedAt ? '(done) ' : ''}${p.name} [${p.id}] order=${p.order}${summary ? ' — ' + summary : ''}`)
       show(p.id, pad)
       walk(p.id, depth + 1)
     }

@@ -51,7 +51,7 @@
       {#if kids}
         <button class="twist" class:shut={folded} onclick={() => toggleFold(p.id, depth)} aria-label={folded ? 'Show sub-projects' : 'Hide sub-projects'} aria-expanded={!folded}><Icon name="down" size={15} /></button>
       {:else}<span class="twist"></span>{/if}
-      <a href="#/project/{p.id}" class:at={at('project', p.id)} title={p.name}>
+      <a href="#/project/{p.id}" class:at={at('project', p.id)} class:done={!!p.completedAt} title={p.name}>
         <span class="dot" style:background={COLORS[p.color]}></span><span class="grow">{p.name}</span>{#if n}<i>{n}</i>{/if}
       </a>
     </div>
@@ -85,6 +85,8 @@
   a.at { background: var(--raise); color: var(--accent); }
   a i { font-style: normal; color: var(--dim); font-size: .85rem; }
   a.old { color: var(--dim); }
+  a.done:not(.at) { color: var(--dim); }
+  a.done .grow { text-decoration: line-through; }
   .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h3 { display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
     padding: 0 .2rem 0 .6rem; margin-top: 1rem; min-height: 2.5rem; }

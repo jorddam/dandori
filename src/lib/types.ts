@@ -39,6 +39,7 @@ export interface Task extends Base {
 }
 export interface Project extends Base {
   type: 'project'; name: string; color: string; parentId: Id | null; order: string; favorite: boolean; archived: boolean; createdAt: number
+  completedAt?: number | null // when it was marked done; a done project stays where it is, only drawn as finished
   description: string        // notes shown at the top of the project page; its first line is the summary shown in lists
 }
 export interface Section extends Base { type: 'section'; name: string; projectId: Id; order: string; collapsed: boolean }

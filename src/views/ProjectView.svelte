@@ -2,7 +2,7 @@
   import type { Project, Section } from '../lib/types'
   import { COLORS, INBOX } from '../lib/types'
   import { ui, go, type MenuItem } from '../lib/ui.svelte'
-  import { childProjects, data, deleteProject, deleteSection, nudgeProject, nudgeSection, openCountDeep, placeProject, projectPath, projectSummary, roots, updateProject, updateSection } from '../lib/store.svelte'
+  import { childProjects, data, deleteProject, deleteSection, nudgeProject, nudgeSection, openCountDeep, placeProject, projectPath, projectSummary, roots, setProjectDone, updateProject, updateSection } from '../lib/store.svelte'
   import { sortable } from '../lib/sortable'
   import { notes } from '../lib/markdown'
   import Icon from '../components/Icon.svelte'
@@ -36,9 +36,11 @@
       { label: 'Move up', icon: 'up', run: () => nudgeProject(p.id, 'up') },
       { label: 'Move down', icon: 'down', run: () => nudgeProject(p.id, 'down') },
       { label: 'Move to the top', icon: 'up', run: () => nudgeProject(p.id, 'top') },
+      { label: p.completedAt ? 'Mark not done' : 'Mark done', icon: 'check', run: () => setProjectDone(p.id, !p.completedAt) },
       { label: 'Edit sub-project', icon: 'edit', run: () => (ui.edit = { kind: 'project', id: p.id }) },
       { label: 'Add sub-project inside it', icon: 'folder', run: () => (ui.edit = { kind: 'project', parentId: p.id }) },
       { label: p.archived ? 'Bring back from archive' : 'Archive sub-project', icon: 'archive', run: () => updateProject(p.id, { archived: !p.archived }, p.archived ? 'Project restored' : 'Project archived') },
+      { label: 'Delete sub-project', icon: 'trash', danger: true, run: () => deleteProject(p.id) },
     ] }
   }
 
@@ -112,13 +114,16 @@
           {#each subs as p (p.id)}
             {@const n = openCountDeep(p.id, d)}
             {@const kids = childProjects(p.id, d).filter(x => !x.archived).length}
-            <li data-sort-id={p.id}>
+            <li data-sort-id={p.id} class:done={!!p.completedAt}>
+              <!-- the tick takes the place of the colour dot and keeps the project's colour; a done row stays in the list -->
+              <button class="check" style:--pc={COLORS[p.color]} role="checkbox" aria-checked={!!p.completedAt} aria-label="Mark {p.name} done"
+                onclick={() => setProjectDone(p.id, !p.completedAt)}><Icon name="check" size={14} /></button>
               <a href="#/project/{p.id}" draggable="false">
-                <span class="dot" style:background={COLORS[p.color]}></span>
                 <span class="txt"><span class="nm">{p.name}</span>{#if projectSummary(p)}<small>{projectSummary(p)}</small>{/if}</span>
                 {#if kids}<span class="kids">{kids} sub</span>{/if}
                 {#if n}<i>{n}</i>{/if}
               </a>
+              <button class="icon-btn bin" onclick={() => deleteProject(p.id)} aria-label="Delete {p.name}" title="Delete (can be undone for a few seconds)"><Icon name="trash" size={18} /></button>
               <button class="icon-btn" onclick={() => subMenu(p)} aria-label="Sub-project menu"><Icon name="more" size={18} /></button>
             </li>
           {/each}
@@ -173,7 +178,16 @@
     padding: .6rem .7rem; font: inherit; font-size: 16px; line-height: 1.45; }
   .subs { list-style: none; margin: 0; padding: 0; }
   .subs li { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
-  .subs a { flex: 1; min-width: 0; display: flex; align-items: center; gap: .65rem; padding: .55rem .2rem; min-height: 3.2rem; color: var(--text); text-decoration: none; }
+  .subs a { flex: 1; min-width: 0; display: flex; align-items: center; gap: .65rem; padding: .55rem .2rem .55rem 0; min-height: 3.2rem; color: var(--text); text-decoration: none; }
+  .subs .check { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--pc); flex: none; display: grid; place-items: center; color: transparent;
+    background: color-mix(in srgb, var(--pc) 12%, transparent); position: relative; margin: 0 .5rem 0 .2rem; }
+  .subs .check::after { content: ''; position: absolute; inset: -.5rem; }
+  @media (hover: hover) { .subs .check:hover { color: var(--pc); } }
+  .subs .done .check { background: var(--pc); color: var(--bg); }
+  .subs .done .nm { text-decoration: line-through; color: var(--dim); }
+  .subs .done small { opacity: .7; }
+  .subs .bin { color: var(--dim); }
+  .subs .bin:hover { color: var(--p1); }
   .subs a:hover .nm { color: var(--accent); }
   .subs .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .subs .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

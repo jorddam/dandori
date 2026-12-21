@@ -195,6 +195,20 @@ describe('store', () => {
     expect(S.openCountDeep(top)).toBe(1)
   })
 
+  it('marks a sub-project done without moving or hiding it, and delete always removes it', () => {
+    const top = S.addProject({ name: 'Top' }), a = S.addProject({ name: 'A', parentId: top }), b = S.addProject({ name: 'B', parentId: top })
+    const t = S.addTask({ content: 'still open', projectId: a })
+    S.setProjectDone(a, true)
+    expect(S.childProjects(top).map(p => p.name)).toEqual(['A', 'B'])
+    expect(!!S.data().projectById.get(a)!.completedAt).toBe(true)
+    expect(S.data().byId.get(t)!.completedAt).toBe(null)
+    S.undo()
+    expect(S.data().projectById.get(a)!.completedAt).toBe(null)
+    S.setProjectDone(a, true); S.setProjectDone(a, false)
+    expect(S.data().projectById.get(a)!.completedAt).toBe(null)
+    S.setProjectDone(b, true); S.deleteProject(b)
+    expect(S.childProjects(top).map(p => p.name)).toEqual(['A'])
+  })
   it('reads a project saved before notes existed as having none', () => {
     const p = S.addProject({ name: 'Old' })
     S.updateProject(p, { description: undefined as unknown as string })

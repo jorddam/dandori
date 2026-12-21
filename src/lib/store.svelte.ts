@@ -329,7 +329,7 @@ export function addFromInbox(items: InboxItem[]): { added: number; skipped: numb
 // ---- projects, sections, labels ---------------------------------------------------------------------------------------
 export function addProject(f: { name: string; color?: string; parentId?: Id | null; favorite?: boolean; description?: string }): Id {
   const id = newId()
-  commit([set('project', id, { name: f.name, color: f.color ?? 'grey', parentId: f.parentId ?? null, favorite: !!f.favorite, archived: false,
+  commit([set('project', id, { name: f.name, color: f.color ?? 'grey', parentId: f.parentId ?? null, favorite: !!f.favorite, archived: false, completedAt: null,
     order: after(lastOrder(childProjects(f.parentId ?? null))), createdAt: Date.now(), description: f.description ?? '', deleted: false })])
   return id
 }
@@ -346,6 +346,11 @@ export function nudgeProject(id: Id, to: 'up' | 'down' | 'top'): void {
   if (order) commit([set('project', id, { order })])
 }
 export function updateProject(id: Id, f: Partial<Project>, label?: string): void { if (snap.projectById.has(id)) commit([set('project', id, f as Record<string, unknown>)], label) }
+/** Marks a project done, or open again. Nothing else changes: it keeps its place in every list and its tasks are left alone. */
+export function setProjectDone(id: Id, done: boolean): void {
+  const p = snap.projectById.get(id)
+  if (p && !!p.completedAt !== done) commit([set('project', id, { completedAt: done ? Date.now() : null })], done ? 'Marked done' : 'Marked not done')
+}
 export function deleteProject(id: Id): void {
   const ids = projectAndBelow(id)
   commit([
