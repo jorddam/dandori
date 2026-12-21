@@ -33,6 +33,15 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 - On a wide screen the side list's right edge drags to set its width (`side`, `setSide`, `clampSide` in `ui.svelte.ts`; the handle is in `App.svelte`). The width is kept per device in `dandori.side`, held between 200 and 640 px and never more than 60% of the window. Double-click or Enter on the handle puts back the default (280 px); arrow keys nudge it.
 - The side list folds branches; the folds are kept per device in `dandori.folds`. A project with sub-projects starts folded below the top level.
 
+## Roadmap view
+
+- Any project can be shown as a roadmap (`#/roadmap/<id>`, `RoadmapView.svelte`, the Roadmap button on a project page; List goes back). It is the same records as the list page drawn as a tree that flows left to right into the project (the goal). `roadmap.ts` builds it and changes nothing.
+- A tile's own sub-projects and tasks are its steps. What feeds the goal directly are branches and can run in parallel; anywhere else steps are a chain and unlock in list order. A tile is done (`completedAt`), available, or locked.
+- `needs` on a task or project is the one new field: ids of work that lives elsewhere and has to be done first. A linked record shows as a second tile ("LINKED ×n") and stays one record. Records without the field have no links; nothing outside the roadmap reads it, so the app still works as a plain task list.
+- Editing rules, settled with Jordan on a prototype first: pick a tile for Open, Copy, Paste, Delete and the + buttons. Paste links the copied record in front of the picked tile. Drag moves a tile with everything inside it (`placeIn`); Alt-drag links instead (`addNeed`); a finger is asked Move or Link. Delete removes one tile: a link is unlinked, and the record is deleted only when it was the last tile, otherwise it moves to where it is still linked (`dropTile`). A link that would make something wait on itself is refused (`wouldLoop`).
+- Tile titles work best at 2 to 4 words.
+- Not built: in progress and blocked states, sections on the roadmap (tasks in sections are drawn with the rest), and ordering a link among a tile's own steps (links always come first).
+
 ## Claude's access
 
 - `tools/claude.mjs` reads a local clone of `dandori-data` (snapshot, then every change file) and writes Claude's changes as one stamped file in `ops/claude/`. `read` prints the project tree with open tasks, `dump` prints every record, `write` takes a JSON list of `{e, k, f}` changes. Claude commits and pushes that file to `dandori-data`; the app takes it in on its next sync.

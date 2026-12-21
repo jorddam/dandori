@@ -16,6 +16,7 @@
   import MenuSheet from './components/MenuSheet.svelte'
   import CommandMenu from './components/CommandMenu.svelte'
   import ProjectView from './views/ProjectView.svelte'
+  import RoadmapView from './views/RoadmapView.svelte'
   import TodayView from './views/TodayView.svelte'
   import UpcomingView from './views/UpcomingView.svelte'
   import LabelView from './views/LabelView.svelte'
@@ -38,7 +39,7 @@
 
   /** A new task starts where the user is looking: in the open project, or on today's date from Today. */
   function addHere() {
-    ui.quickAdd = r.name === 'project' && r.id ? { projectId: r.id } : r.name === 'today' ? { date: ui.today } : {}
+    ui.quickAdd = (r.name === 'project' || r.name === 'roadmap') && r.id ? { projectId: r.id } : r.name === 'today' ? { date: ui.today } : {}
   }
   let lastG = 0
   function keys(e: KeyboardEvent) {
@@ -84,7 +85,7 @@
     else return
     e.preventDefault(); e.stopPropagation()
   }
-  const inBrowse = $derived(['browse', 'project', 'label', 'search', 'settings'].includes(r.name))
+  const inBrowse = $derived(['browse', 'project', 'roadmap', 'label', 'search', 'settings'].includes(r.name))
 </script>
 
 <svelte:window onkeydown={keys} bind:innerWidth={winW} />
@@ -103,6 +104,7 @@
       {:else if r.name === 'today'}<TodayView />
       {:else if r.name === 'upcoming'}<UpcomingView />
       {:else if r.name === 'project' && r.id}{#key r.id}<ProjectView id={r.id} />{/key}
+      {:else if r.name === 'roadmap' && r.id}{#key r.id}<RoadmapView id={r.id} />{/key}
       {:else if r.name === 'label' && r.id}{#key r.id}<LabelView id={r.id} />{/key}
       {:else if r.name === 'search'}<SearchView />
       {:else if r.name === 'settings'}<SettingsView />

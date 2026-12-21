@@ -8,6 +8,7 @@ import { after, before, between as betweenOrders } from './order'
 import { nextDue } from './recurrence'
 import { today as todayISO } from './dates'
 import * as db from './db'
+import { containerOf, kindOf, linkOwners, needsOf, wouldLoop } from './roadmap'
 
 const ents = new Map<Id, Entity>()
 let clock = new Clock('boot')
@@ -359,6 +360,64 @@ export function deleteProject(id: Id): void {
     ...snap.tasks.filter(t => ids.has(t.projectId)).map(t => set('task', t.id, { deleted: true })),
   ], 'Project deleted')
 }
+// ---- roadmap: links to work that lives elsewhere, and moving tiles between trees ---------------------------------------------
+/** Makes `id` something `ownerId` needs first: the same record then shows as a tile in the owner's tree too. */
+export function addNeed(ownerId: Id, id: Id, beforeId: Id | null = null): boolean {
+  const e = kindOf(snap, ownerId)
+  if (!e || !kindOf(snap, id) || wouldLoop(snap, ownerId, id)) return false
+  const list = needsOf(snap, ownerId).filter(x => x !== id), at = beforeId ? list.indexOf(beforeId) : -1
+  if (at < 0) list.push(id); else list.splice(at, 0, id)
+  commit([set(e, ownerId, { needs: list })], 'Linked')
+  return true
+}
+export function removeNeed(ownerId: Id, id: Id): void {
+  const e = kindOf(snap, ownerId)
+  if (e && needsOf(snap, ownerId).includes(id)) commit([set(e, ownerId, { needs: needsOf(snap, ownerId).filter(x => x !== id) })], 'Link removed')
+}
+/** Can `id` be moved to live inside `parentId`? A project cannot go inside a task, and nothing can go inside itself. */
+export function canPlaceIn(id: Id, parentId: Id): boolean {
+  const k = kindOf(snap, id), pk = kindOf(snap, parentId)
+  if (!k || !pk || id === parentId || (k === 'project' && pk === 'task')) return false
+  for (let up: Id | null = parentId; up; up = containerOf(snap, up)) if (up === id) return false
+  return true
+}
+function moveChanges(id: Id, parentId: Id, beforeId: Id | null): Change[] | null {
+  if (!canPlaceIn(id, parentId)) return null
+  const spot = (list: { id: Id; order: string }[]) => {
+    const rest = list.filter(x => x.id !== id), at = beforeId ? rest.findIndex(x => x.id === beforeId) : -1
+    return at < 0 ? after(lastOrder(rest)) : betweenOrders(at > 0 ? rest[at - 1].order : null, rest[at].order)
+  }
+  if (kindOf(snap, id) === 'project') return [set('project', id, { parentId, order: spot(childProjects(parentId)) })]
+  const into = snap.byId.get(parentId)
+  const projectId = into ? into.projectId : parentId, sectionId = into ? into.sectionId : null
+  return [
+    set('task', id, { projectId, sectionId, parentId: into ? into.id : null, order: spot(into ? snap.children.get(into.id) || [] : roots(projectId, null)) }),
+    ...descendants(id).map(k => set('task', k.id, { projectId, sectionId })),
+  ]
+}
+/** Moves a task or project to live inside another, before `beforeId` there or at the end. A task takes its sub-tasks along. */
+export function placeIn(id: Id, parentId: Id, beforeId: Id | null = null, label = 'Moved'): boolean {
+  const changes = moveChanges(id, parentId, beforeId)
+  if (changes) commit(changes, label || undefined)
+  return !!changes
+}
+/** Takes one tile off a roadmap. A link is only unlinked. The record itself is deleted only when this was its last tile:
+ *  while something else still links to it, it moves to live there instead, so the task is never lost by removing one tile. */
+export function dropTile(id: Id, owner: Id | null): 'unlinked' | 'moved' | 'deleted' | 'blocked' {
+  if (owner) { removeNeed(owner, id); return 'unlinked' }
+  const owners = linkOwners(snap, id)
+  if (owners.length) {
+    for (const o of owners) {
+      const move = moveChanges(id, o, null), e = kindOf(snap, o)
+      if (move && e) { commit([...move, set(e, o, { needs: needsOf(snap, o).filter(x => x !== id) })], 'Moved to where it is still needed'); return 'moved' }
+    }
+    return 'blocked'
+  }
+  if (kindOf(snap, id) === 'project') deleteProject(id); else deleteTask(id)
+  return 'deleted'
+}
+
+
 export function addSection(projectId: Id, name: string): Id {
   const id = newId()
   commit([set('section', id, { name, projectId, order: after(lastOrder(snap.sections.filter(s => s.projectId === projectId))), collapsed: false, deleted: false })])

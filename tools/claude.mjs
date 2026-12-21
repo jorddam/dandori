@@ -49,11 +49,11 @@ function outline(ents) {
   const projects = live.filter(e => e.type === 'project').sort(byOrder), ids = new Set(projects.map(p => p.id))
   const tasks = live.filter(e => e.type === 'task' && !e.completedAt).sort(byOrder)
   const lines = []
-  const show = (projectId, pad) => { for (const t of tasks.filter(t => t.projectId === projectId)) lines.push(`${pad}  - [${t.id}] ${t.content}${t.due ? ' (' + t.due.date + ')' : ''}`) }
+  const show = (projectId, pad) => { for (const t of tasks.filter(t => t.projectId === projectId)) lines.push(`${pad}  - [${t.id}] ${t.content}${t.due ? ' (' + t.due.date + ')' : ''}${t.needs?.length ? ' needs=' + t.needs.join(',') : ''}`) }
   const walk = (parent, depth) => {
     for (const p of projects.filter(p => (p.parentId && ids.has(p.parentId) ? p.parentId : null) === parent)) {
       const pad = '  '.repeat(depth), summary = (p.description || '').split('\n', 1)[0]
-      lines.push(`${pad}${p.archived ? '(archived) ' : ''}${p.completedAt ? '(done) ' : ''}${p.name} [${p.id}] order=${p.order}${summary ? ' — ' + summary : ''}`)
+      lines.push(`${pad}${p.archived ? '(archived) ' : ''}${p.completedAt ? '(done) ' : ''}${p.name} [${p.id}] order=${p.order}${p.needs?.length ? ' needs=' + p.needs.join(',') : ''}${summary ? ' — ' + summary : ''}`)
       show(p.id, pad)
       walk(p.id, depth + 1)
     }

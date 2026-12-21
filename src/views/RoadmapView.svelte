@@ -1,0 +1,357 @@
+<script lang="ts">
+  // A project as an upgrade tree: work flows left to right along the lines into the project itself (the goal).
+  // The same records as the list page, only drawn differently. Tiles are moved, linked, copied and deleted in place.
+  import type { Id } from '../lib/types'
+  import { COLORS } from '../lib/types'
+  import { ui, go, notify, roadClip } from '../lib/ui.svelte'
+  import { addNeed, addProject, addTask, canPlaceIn, completeTask, data, dropTile, placeIn, projectPath, removeNeed, setProjectDone, uncompleteTask } from '../lib/store.svelte'
+  import { build, containerOf, stepsOf, wouldLoop, type Tile } from '../lib/roadmap'
+  import Icon from '../components/Icon.svelte'
+
+  let { id }: { id: string } = $props()
+  const d = $derived(data())
+  const project = $derived(d.projectById.get(id))
+  const key = $derived('r:' + id)
+  const showDone = $derived(ui.showDone[key] !== false)       // finished work stays on the map unless it is switched off
+  const trail = $derived(project ? projectPath(id, d) : [])
+  const map = $derived(build(d, id, showDone))
+  const byKey = $derived(new Map(map.tiles.map(t => [t.key, t])))
+
+  // sizes follow the room there is: tiles narrow (and grow a line taller) before the tree has to scroll sideways
+  let roomW = $state(900)
+  const g = $derived.by(() => {
+    const far = Math.max(0, map.cols - 1), goalW = roomW < 760 ? 168 : 196
+    const px = Math.max(138, Math.min(196, far ? Math.floor((roomW - 72 - goalW) / far) : 196)), w = px - 26, tight = w < 150
+    return { px, w, h: tight ? 66 : 50, py: tight ? 88 : 74, goalW, goalH: tight ? 84 : 70, ox: 30, oy: 44, tight }
+  })
+  const box = (t: Tile) => {
+    const w = t.goal ? g.goalW : g.w, h = t.goal ? g.goalH : g.h
+    return { x: g.ox + t.col * g.px, y: g.oy + t.row * g.py + (g.goalH - h) / 2, w, h }
+  }
+  const stageW = $derived(g.ox + Math.max(0, map.cols - 1) * g.px + g.goalW + 34)
+  const stageH = $derived(g.oy + Math.max(0, map.rows - 1) * g.py + g.goalH + 30)
+  const wire = (from: Tile, to: Tile) => {
+    const a = box(from), b = box(to), x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2
+    return `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`
+  }
+
+  let sel = $state<string | null>(null)
+  const picked = $derived(sel ? byKey.get(sel) : undefined)
+  const hasSteps = (t: Tile) => stepsOf(d, t.id).length > 0
+  const clip = $derived(roadClip.id && (d.byId.has(roadClip.id) || d.projectById.has(roadClip.id)) ? roadClip.id : null)
+  const clipName = $derived(clip ? d.byId.get(clip)?.content ?? d.projectById.get(clip)?.name ?? '' : '')
+
+  function toggle(t: Tile) {
+    if (t.kind === 'project') setProjectDone(t.id, !t.done)
+    else if (t.done) uncompleteTask(t.id)
+    else completeTask(t.id)
+  }
+  function open(t: Tile) {
+    if (t.kind === 'task') ui.detail = t.id
+    else go(t.goal ? '#/project/' + t.id : '#/roadmap/' + t.id)
+  }
+  function copy(t: Tile) { roadClip.id = t.id; notify('Copied. Pick a tile, then Paste.') }
+  /** Paste links the copied record in front of the picked tile: one record, shown in both places. */
+  function paste(t: Tile) {
+    const owner = t.owner ?? t.id
+    if (!clip) return
+    if (clip === owner || !addNeed(owner, clip)) notify('It cannot go there: it would be waiting on itself.')
+  }
+  function remove(t: Tile) {
+    if (t.goal) return
+    const what = dropTile(t.id, t.owner)
+    if (what === 'blocked') { notify('Still linked from a task, so it stays. Remove those links first.'); return }
+    if (what === 'moved') notify('Removed here. It moved to where it is still needed.')
+    sel = null
+  }
+
+  // ---- adding: a small box by the tile; Enter adds and stays open, so several steps can be typed in a row --------------------
+  type Spot = 'goal' | 'in' | 'before' | 'after'
+  let namer = $state<null | { x: number; y: number; spot: Spot; target: Id; kind: 'task' | 'project' }>(null)
+  let nameText = $state('')
+  let nameEl: HTMLInputElement | undefined = $state()
+  $effect(() => { if (namer) nameEl?.focus() })
+  function ask(e: MouseEvent, t: Tile, side: 'left' | 'right') {
+    e.stopPropagation()
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const spot: Spot = side === 'right' ? 'after' : t.goal ? 'goal' : t.kind === 'project' || hasSteps(t) || t.parent === id ? 'in' : 'before'
+    namer = { x: Math.max(8, Math.min(window.innerWidth - 250, side === 'right' ? r.right + 6 : r.left - 246)), y: Math.max(8, r.top - 10), spot, target: t.id, kind: t.goal ? 'project' : 'task' }
+    nameText = ''
+  }
+  function addNamed() {
+    const n = namer, text = nameText.trim()
+    if (!n || !text) return
+    nameText = ''
+    if (n.spot === 'goal') { if (n.kind === 'project') addProject({ name: text, parentId: id, color: project?.color }); else addTask({ content: text, projectId: id }); return }
+    const isProject = d.projectById.has(n.target)
+    if (n.spot === 'in') { addTask(isProject ? { content: text, projectId: n.target } : { content: text, parentId: n.target }); return }
+    // beside a task: made in the same place, then slid in front of it or just behind it
+    const home = containerOf(d, n.target)
+    if (!home) return
+    const nid = addTask(d.byId.has(home) ? { content: text, parentId: home } : { content: text, projectId: home })
+    if (n.spot === 'before') placeIn(nid, home, n.target, '')
+    else { const sibs = stepsOf(data(), home).filter(x => data().byId.has(x) && x !== nid), at = sibs.indexOf(n.target); placeIn(nid, home, sibs[at + 1] ?? null, ''); namer = { ...n, target: nid } }
+  }
+  function nameKeys(e: KeyboardEvent) {
+    if (e.key === 'Enter') { e.preventDefault(); addNamed() }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); namer = null }
+  }
+
+  // ---- dragging: a plain drag moves the tile (with everything inside it); with Alt held it is linked instead ------------------
+  type Zone = { key: string; side: 'into' | 'before' | 'after' }
+  let drag: null | { key: string; x: number; y: number; moved: boolean; pid: number; touch: boolean } = null
+  let ghost = $state<null | { x: number; y: number; text: string }>(null)
+  let zone = $state<Zone | null>(null)
+  let lifted = $state<string | null>(null)
+  let stageEl: HTMLDivElement | undefined = $state()
+  let roomEl: HTMLDivElement | undefined = $state()
+  // a tree too wide for the page opens at its right end, where the goal is
+  $effect(() => { void id; if (roomEl) roomEl.scrollLeft = roomEl.scrollWidth })
+  let pendingDrop = $state<null | { x: number; y: number; d: Tile; t: Tile; z: Zone }>(null)
+  let lastDrag = 0
+
+  function zoneAt(x: number, y: number, dt: Tile, link: boolean): Zone | null {
+    const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-key]')
+    const t = el ? byKey.get(el.dataset.key!) : undefined
+    if (!el || !t || t.key === dt.key || t.id === dt.id || t.owner) return null
+    if (link || dt.owner) return wouldLoop(d, t.id, dt.id) ? null : { key: t.key, side: 'into' }
+    if (t.goal || t.kind === 'project') return canPlaceIn(dt.id, t.id) ? { key: t.key, side: 'into' } : null
+    const r = el.getBoundingClientRect(), f = (x - r.left) / r.width, home = t.parent
+    const side = dt.kind === 'project' ? 'into' : f < 0.3 ? 'before' : f > 0.7 ? 'after' : 'into'
+    if (side === 'into') return canPlaceIn(dt.id, t.id) ? { key: t.key, side } : null
+    return home && canPlaceIn(dt.id, home) ? { key: t.key, side } : null
+  }
+  function down(e: PointerEvent) {
+    const target = e.target as HTMLElement
+    if (e.button !== 0 || target.closest('.ring, .bar, .plus')) return
+    const el = target.closest<HTMLElement>('[data-key]'), t = el ? byKey.get(el.dataset.key!) : undefined
+    pendingDrop = null
+    if (!t || t.goal) return
+    drag = { key: t.key, x: e.clientX, y: e.clientY, moved: false, pid: e.pointerId, touch: e.pointerType === 'touch' }
+  }
+  function move(e: PointerEvent) {
+    if (!drag) return
+    const dt = byKey.get(drag.key)
+    if (!dt) { drag = null; return }
+    if (!drag.moved) {
+      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 7) return
+      drag.moved = true; lifted = drag.key; namer = null
+      try { stageEl?.setPointerCapture(drag.pid) } catch { /* the pointer is already gone: the drag just ends early */ }
+    }
+    ghost = { x: e.clientX + 12, y: e.clientY + 10, text: (e.altKey && !dt.owner ? 'Link: ' : '') + dt.title }
+    zone = zoneAt(e.clientX, e.clientY, dt, e.altKey)
+  }
+  function settle(dt: Tile, t: Tile, z: Zone, link: boolean) {
+    if (link || dt.owner) {
+      if (dt.owner && !link) removeNeed(dt.owner, dt.id)
+      addNeed(t.id, dt.id)
+    } else if (z.side === 'into') placeIn(dt.id, t.id)
+    else if (t.parent) {
+      const sibs = stepsOf(d, t.parent).filter(x => x !== dt.id), at = sibs.indexOf(t.id)
+      placeIn(dt.id, t.parent, z.side === 'before' ? t.id : sibs[at + 1] ?? null)
+    }
+  }
+  function up(e: PointerEvent) {
+    const was = drag, z = zone
+    drag = null; ghost = null; zone = null; lifted = null
+    if (!was?.moved) return
+    lastDrag = Date.now()
+    const dt = byKey.get(was.key), t = z ? byKey.get(z.key) : undefined
+    if (!dt || !t || !z) return
+    // a finger has no Alt key, so it is asked; a mouse moves unless Alt is held
+    if (was.touch && !dt.owner) pendingDrop = { x: Math.min(e.clientX, window.innerWidth - 250), y: Math.min(e.clientY, window.innerHeight - 150), d: dt, t, z }
+    else settle(dt, t, z, e.altKey)
+  }
+  function cancel() { drag = null; ghost = null; zone = null; lifted = null }
+  function tap(e: MouseEvent) {
+    if (Date.now() - lastDrag < 350) return
+    const target = e.target as HTMLElement
+    if (target.closest('.ring, .bar, .plus')) return
+    const el = target.closest<HTMLElement>('[data-key]')
+    sel = el ? (sel === el.dataset.key ? sel : el.dataset.key!) : null
+    namer = null; pendingDrop = null
+  }
+  function twice(e: MouseEvent) {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-key]'), t = el ? byKey.get(el.dataset.key!) : undefined
+    if (t && !(e.target as HTMLElement).closest('.ring, .bar, .plus')) open(t)
+  }
+  function keys(e: KeyboardEvent) {
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, [contenteditable]') || ui.quickAdd || ui.detail || ui.dateFor || ui.edit || ui.menu || ui.command) return
+    if (e.key === 'Escape') { sel = null; pendingDrop = null; return }
+    const t = picked
+    if (!t) return
+    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
+    if (mod && k === 'c' && !String(getSelection() ?? '')) { e.preventDefault(); copy(t) }
+    else if (mod && k === 'v') { e.preventDefault(); paste(t) }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && !mod) { e.preventDefault(); remove(t) }
+    else if (e.key === 'Enter' && el.closest('[data-key]')) { e.preventDefault(); open(t) }
+  }
+  function menu() {
+    ui.menu = { title: project?.name ?? 'Roadmap', items: [
+      { label: 'Show as a list', icon: 'section', run: () => go('#/project/' + id) },
+      { label: showDone ? 'Hide finished tiles' : 'Show finished tiles', icon: 'eye', run: () => (ui.showDone[key] = !showDone) },
+      { label: 'Add sub-project', icon: 'folder', run: () => (ui.edit = { kind: 'project', parentId: id }) },
+      { label: 'Edit project', icon: 'edit', run: () => (ui.edit = { kind: 'project', id }) },
+    ] }
+  }
+  const say = (t: Tile) => `${t.title}. ${t.goal ? 'Goal. ' : ''}${t.state === 'done' ? 'Done' : t.state === 'ready' ? 'Available now' : 'Locked: earlier steps come first'}${t.owner ? '. Linked from elsewhere' : ''}`
+</script>
+
+<svelte:window onkeydown={keys} />
+
+<div class="page road">
+  <header>
+    {#if project}<span class="dot" style:background={COLORS[project.color]}></span>{/if}
+    <h1>{project?.name ?? 'Roadmap'}</h1>
+    {#if project}
+      <a class="btn" href="#/project/{id}">List</a>
+      <button class="icon-btn" onclick={menu} aria-label="Roadmap menu"><Icon name="more" /></button>
+    {/if}
+  </header>
+  {#if trail.length}
+    <nav class="trail" aria-label="Inside">
+      {#each trail as p, i (p.id)}{#if i}<span class="sep">›</span>{/if}<a href="#/roadmap/{p.id}">{p.name}</a>{/each}
+    </nav>
+  {/if}
+
+  {#if !project}
+    <div class="empty"><b>This project is gone</b>It was deleted. <a href="#/inbox">Go to the Inbox</a></div>
+  {:else}
+    <p class="lead">Work flows left to right into the goal. Pick a tile for its buttons; drag to move it, hold Alt while dragging to link it.</p>
+    <div class="room" bind:this={roomEl} bind:clientWidth={roomW}>
+      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+      <div class="stage" class:tight={g.tight} bind:this={stageEl} style:width="{stageW}px" style:height="{stageH}px"
+        onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onclick={tap} ondblclick={twice}>
+        <svg width={stageW} height={stageH} aria-hidden="true">
+          {#each map.edges as e (e.from)}
+            {@const a = byKey.get(e.from)}{@const b = byKey.get(e.to)}
+            {#if a && b}<path d={wire(a, b)} class:on={e.done} class:lock={e.locked} class:tog={b.goal && !e.done} />{/if}
+          {/each}
+        </svg>
+        {#each map.tiles as t (t.key)}
+          {@const b = box(t)}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="tile {t.state}" class:goal={t.goal} class:proj={t.kind === 'project'} class:link={!!t.owner} class:sel={sel === t.key} class:lift={lifted === t.key}
+            class:into={zone?.key === t.key && zone.side === 'into'} class:before={zone?.key === t.key && zone.side === 'before'} class:after={zone?.key === t.key && zone.side === 'after'}
+            data-key={t.key} role="group" tabindex="0" aria-label={say(t)}
+            style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px" style:--pc={t.color ? COLORS[t.color] : 'var(--dim)'}>
+            {#if t.goal}<span class="tag goal-tag">GOAL</span>{:else if t.places > 1}<span class="tag" title="One record shown on {t.places} tiles. Change any of them and all change.">LINKED ×{t.places}</span>{/if}
+            <button class="ring" role="checkbox" aria-checked={t.done} aria-label="Mark {t.title} {t.done ? 'not done' : 'done'}" onclick={e => { e.stopPropagation(); toggle(t) }}>{#if t.done}<Icon name="check" size={13} />{/if}</button>
+            <span class="tt" title={t.title}>{t.title}</span>
+            {#if t.total}<span class="count">{t.doneN}/{t.total}</span>{/if}
+            {#if sel === t.key && !lifted}
+              <div class="bar" class:right={t.goal}>
+                <button onclick={() => open(t)} title={t.kind === 'task' ? 'Open the task' : t.goal ? 'Show as a list' : 'Open its own roadmap'}>Open</button>
+                <button onclick={() => copy(t)} title="Copy this tile (Ctrl+C)">Copy</button>
+                <button onclick={() => paste(t)} disabled={!clip || clip === (t.owner ?? t.id)} title={clip ? `Link “${clipName}” in front of this: one record, shown in both places (Ctrl+V)` : 'Copy a tile first'}>Paste</button>
+                {#if !t.goal}<button class="del" onclick={() => remove(t)} title={t.owner ? 'Remove this link. The task itself stays where it lives' : t.places > 1 ? 'Remove this tile. The task moves to where it is still linked' : 'Delete it for good: this is its last tile'}>Delete</button>{/if}
+              </div>
+              {#if !t.owner}
+                <button class="plus l" aria-label={t.goal ? 'Add a branch into the goal' : 'Add a step before this'} title={t.goal ? 'Add a branch into the goal' : 'Add a step before this'} onclick={e => ask(e, t, 'left')}>+</button>
+                {#if !t.goal && t.kind === 'task' && t.parent !== id}<button class="plus r" aria-label="Add a step after this" title="Add a step after this" onclick={e => ask(e, t, 'right')}>+</button>{/if}
+              {/if}
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </div>
+    {#if map.tiles.length === 1}<p class="lead">Nothing leads here yet. Pick the goal and press + to add the first branch.</p>{/if}
+  {/if}
+</div>
+
+{#if ghost}<div class="ghost" style:left="{ghost.x}px" style:top="{ghost.y}px">{ghost.text}</div>{/if}
+{#if namer}
+  <div class="namer" style:left="{namer.x}px" style:top="{namer.y}px">
+    <div class="rowline">
+      <input bind:this={nameEl} bind:value={nameText} onkeydown={nameKeys} onblur={() => setTimeout(() => { if (document.activeElement?.closest('.namer') == null) namer = null }, 120)}
+        maxlength="80" placeholder="2 to 4 words" aria-label="Name of the new {namer.kind === 'project' ? 'sub-project' : 'task'}" />
+      {#if namer.spot === 'goal'}
+        <select bind:value={namer.kind} aria-label="What to add"><option value="project">Sub-project</option><option value="task">Task</option></select>
+      {/if}
+    </div>
+    <small>Enter adds, then type the next. Esc closes.</small>
+  </div>
+{/if}
+{#if pendingDrop}
+  {@const p = pendingDrop}
+  <div class="ask" style:left="{p.x}px" style:top="{p.y}px" role="menu">
+    <button role="menuitem" onclick={() => { pendingDrop = null; settle(p.d, p.t, p.z, false) }}>Move here</button>
+    <button role="menuitem" onclick={() => { pendingDrop = null; settle(p.d, p.t, p.z, true) }}>Link here<small>One record in both places</small></button>
+    <button role="menuitem" onclick={() => (pendingDrop = null)}>Cancel</button>
+  </div>
+{/if}
+
+<style>
+  .road { max-width: none; }
+  header .dot { width: .85rem; height: .85rem; margin-right: .2rem; }
+  header .btn { min-height: 2.1rem; padding: 0 .8rem; text-decoration: none; color: var(--text); font-size: .9rem; }
+  .trail { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: .85rem; margin: -.2rem 0 .4rem; }
+  .trail a { color: var(--dim); text-decoration: none; }
+  .trail a:hover { color: var(--accent); }
+  .trail .sep { color: var(--dim); opacity: .6; }
+  .lead { color: var(--dim); font-size: .85rem; margin: .1rem 0 .6rem; }
+  .room { overflow: auto; border: 1px solid var(--line); border-radius: 14px; background-color: var(--panel);
+    background-image: radial-gradient(var(--line) 1.1px, transparent 1.1px); background-size: 22px 22px; min-height: 14rem; }
+  .stage { position: relative; -webkit-user-select: none; user-select: none; }
+  svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  path { fill: none; stroke: var(--line); stroke-width: 2.5; }
+  path.tog { stroke: var(--dim); }
+  path.lock { stroke-dasharray: 3 6; }
+  path.on { stroke: var(--ok); }
+
+  .tile { position: absolute; display: flex; align-items: center; gap: .45rem; padding: 0 .5rem; background: var(--bg); border: 1.5px solid var(--line); border-radius: 11px;
+    cursor: grab; touch-action: none; transition: left .22s ease, top .22s ease, opacity .15s; }
+  @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
+  .tile.proj { border-width: 2px; border-color: color-mix(in srgb, var(--pc) 55%, var(--line)); }
+  .tile.goal { border: 2px solid var(--text); border-left: 7px solid var(--pc); background: var(--raise); cursor: default; }
+  .tile.link { border-style: double; border-width: 3px; }
+  .tile.locked { opacity: .5; border-style: dashed; }
+  .tile.link.locked { border-style: double; }
+  .tile.goal.locked { opacity: 1; border-style: solid; }
+  .tile.ready { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .tile.done { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, var(--bg)); }
+  .tile.done .tt { color: var(--dim); }
+  .tile.sel { opacity: 1; z-index: 4; outline: 2px solid var(--p3); outline-offset: 2px; }
+  .tile.lift { opacity: .3; }
+  .tile.into { outline: 3px solid var(--accent); outline-offset: 3px; opacity: 1; }
+  .tile.before::before, .tile.after::after { content: ''; position: absolute; top: 1px; bottom: 1px; width: 5px; border-radius: 3px; background: var(--accent); }
+  .tile.before::before { left: -12px; }
+  .tile.after::after { right: -12px; }
+  .tt { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.25; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tight .tt { -webkit-line-clamp: 3; line-clamp: 3; }
+  .proj .tt { font-weight: 650; }
+  .goal .tt { font-size: .95rem; font-weight: 700; -webkit-line-clamp: 3; line-clamp: 3; }
+  .ring { width: 1.35rem; height: 1.35rem; border-radius: 50%; border: 2px solid var(--dim); flex: none; display: grid; place-items: center; color: var(--bg); position: relative; }
+  .ring::after { content: ''; position: absolute; inset: -.45rem; }
+  .ready .ring { border-color: var(--accent); }
+  .done .ring { border-color: var(--ok); background: var(--ok); }
+  .tag { position: absolute; left: .55rem; top: -.6rem; background: var(--panel); border: 1px solid var(--p3); color: var(--p3); border-radius: 4px; padding: 0 .3rem; font-size: .6rem; line-height: 1rem; letter-spacing: .05em; font-weight: 600; }
+  .goal-tag { background: var(--text); border-color: var(--text); color: var(--bg); }
+  .count { position: absolute; right: .45rem; bottom: -.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 0 .4rem; font-size: .65rem; line-height: 1rem; color: var(--dim); }
+
+  .bar { position: absolute; top: -2.5rem; left: -2px; display: flex; gap: 2px; z-index: 5; background: var(--raise); border: 1px solid var(--line); border-radius: 9px; padding: 3px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: default; }
+  .bar.right { left: auto; right: -2px; }
+  .bar button { border-radius: 6px; padding: .2rem .55rem; font-size: .8rem; font-weight: 500; white-space: nowrap; min-height: 1.7rem; }
+  .bar button:hover:not(:disabled) { background: var(--bg); }
+  .bar button:disabled { opacity: .4; cursor: default; }
+  .bar .del { color: var(--warn); }
+  .plus { position: absolute; top: 50%; margin-top: -.7rem; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 1.5px solid var(--p3); background: var(--panel); color: var(--p3);
+    font-weight: 700; line-height: 1; display: grid; place-items: center; z-index: 5; }
+  .plus.l { left: -1.6rem; }
+  .plus.r { right: -1.6rem; }
+  .plus:hover { background: var(--p3); color: var(--bg); }
+
+  .ghost { position: fixed; z-index: 60; pointer-events: none; background: var(--raise); border: 1.5px solid var(--accent); border-radius: 8px; padding: .2rem .6rem; font-size: .82rem; font-weight: 500;
+    max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+  .namer { position: fixed; z-index: 60; width: 15rem; background: var(--raise); border: 1.5px solid var(--p3); border-radius: 11px; padding: .45rem; box-shadow: 0 8px 26px rgba(0, 0, 0, .4); }
+  .namer input { padding: .35rem .55rem; border-radius: 8px; font-size: 16px; }
+  .namer select { width: auto; padding: .35rem .4rem; border-radius: 8px; font-size: .8rem; }
+  .namer small { display: block; color: var(--dim); font-size: .72rem; margin-top: .3rem; }
+  .ask { position: fixed; z-index: 60; width: 15rem; display: flex; flex-direction: column; gap: 2px; background: var(--raise); border: 1px solid var(--line); border-radius: 11px; padding: .35rem;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .4); }
+  .ask button { text-align: left; padding: .5rem .6rem; border-radius: 8px; }
+  .ask button:hover { background: var(--bg); }
+  .ask small { display: block; color: var(--dim); font-size: .75rem; }
+</style>

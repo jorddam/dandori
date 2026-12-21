@@ -2,13 +2,13 @@
 import type { Due, Id } from './types'
 import { today as todayISO, nowTime } from './dates'
 
-export type RouteName = 'inbox' | 'today' | 'upcoming' | 'project' | 'label' | 'search' | 'browse' | 'settings'
+export type RouteName = 'inbox' | 'today' | 'upcoming' | 'project' | 'roadmap' | 'label' | 'search' | 'browse' | 'settings'
 export interface Route { name: RouteName; id?: Id }
 export interface MenuItem { label: string; icon?: string; danger?: boolean; run: () => void }
 
 function parseHash(): Route {
   const m = /^#\/([a-z]+)(?:\/(.+))?$/.exec(location.hash)
-  const names: RouteName[] = ['inbox', 'today', 'upcoming', 'project', 'label', 'search', 'browse', 'settings']
+  const names: RouteName[] = ['inbox', 'today', 'upcoming', 'project', 'roadmap', 'label', 'search', 'browse', 'settings']
   if (m && names.includes(m[1] as RouteName)) return { name: m[1] as RouteName, id: m[2] ? decodeURIComponent(m[2]) : undefined }
   return { name: 'today' }
 }
@@ -28,6 +28,9 @@ export const ui = $state({
   showDone: {} as Record<string, boolean>,        // per page: are completed tasks listed
   notice: '',
 })
+
+/** The tile last copied on a roadmap. Kept here, not in the page, so it can be pasted into another project's roadmap. */
+export const roadClip = $state({ id: null as Id | null })
 
 export function go(hash: string): void { if (location.hash === hash) ui.route = parseHash(); else location.hash = hash }
 let noticeTimer: ReturnType<typeof setTimeout> | undefined

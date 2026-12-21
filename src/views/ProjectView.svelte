@@ -75,6 +75,7 @@
   <header>
     {#if project}<span class="dot" style:background={COLORS[project.color]}></span>{/if}
     <h1>{id === INBOX ? 'Inbox' : project?.name ?? 'Project'}</h1>
+    {#if project}<a class="btn road" href="#/roadmap/{id}" title="Show this project as a tree that flows into its goal">Roadmap</a>{/if}
     {#if exists}<button class="icon-btn" onclick={menu} aria-label="Project menu"><Icon name="more" /></button>{/if}
   </header>
 
@@ -158,6 +159,7 @@
   .twist.shut { transform: rotate(-90deg); }
   .banner { background: var(--raise); border-radius: 10px; padding: .6rem .8rem; color: var(--dim); font-size: .9rem; margin-bottom: .5rem; }
   header .dot { width: .85rem; height: .85rem; margin-right: .2rem; }
+  header .road { min-height: 2.1rem; padding: 0 .8rem; text-decoration: none; color: var(--text); font-size: .9rem; }
   .trail { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: .85rem; margin: -.2rem 0 .4rem; }
   .trail a { color: var(--dim); text-decoration: none; }
   .trail a:hover { color: var(--accent); }
