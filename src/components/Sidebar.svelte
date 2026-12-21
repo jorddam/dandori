@@ -51,7 +51,7 @@
       {#if kids}
         <button class="twist" class:shut={folded} onclick={() => toggleFold(p.id, depth)} aria-label={folded ? 'Show sub-projects' : 'Hide sub-projects'} aria-expanded={!folded}><Icon name="down" size={15} /></button>
       {:else}<span class="twist"></span>{/if}
-      <a href="#/project/{p.id}" class:at={at('project', p.id)}>
+      <a href="#/project/{p.id}" class:at={at('project', p.id)} title={p.name}>
         <span class="dot" style:background={COLORS[p.color]}></span><span class="grow">{p.name}</span>{#if n}<i>{n}</i>{/if}
       </a>
     </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { COLORS, INBOX } from './lib/types'
   import { boot, data, status, undo, undoState } from './lib/store.svelte'
-  import { closeTop, go, prefs, startUi, ui } from './lib/ui.svelte'
+  import { clampSide, closeTop, go, prefs, setSide, side, startUi, ui, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN } from './lib/ui.svelte'
   import { todayCount } from './lib/queries'
   import { startSync } from './lib/syncer.svelte'
   import { startGyokan } from './lib/gyokan.svelte'
@@ -60,14 +60,44 @@
     { href: '#/upcoming', name: 'upcoming', icon: 'upcoming', label: 'Upcoming' },
     { href: '#/browse', name: 'browse', icon: 'browse', label: 'Browse' },
   ]
+  // The edge of the side list drags to set its width. The pointer is captured so the drag keeps going when it
+  // leaves the thin handle; the width is saved once, on release. Double-click puts the default back.
+  let winW = $state(window.innerWidth)
+  // a saved width from a bigger window must not crowd out the tasks in a smaller one
+  const sideW = $derived(clampSide(side.width, winW))
+  let dragging = $state(false)
+  function grab(e: PointerEvent) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    dragging = true
+  }
+  function drag(e: PointerEvent) { if (dragging) setSide(e.clientX, false) }
+  function drop() { if (dragging) { dragging = false; setSide(side.width) } }
+  function nudge(e: KeyboardEvent) {
+    const step = e.shiftKey ? 48 : 16
+    if (e.key === 'ArrowLeft') setSide(sideW - step)
+    else if (e.key === 'ArrowRight') setSide(sideW + step)
+    else if (e.key === 'Home') setSide(SIDE_MIN)
+    else if (e.key === 'End') setSide(SIDE_MAX)
+    else if (e.key === 'Enter') setSide(SIDE_DEFAULT)
+    else return
+    e.preventDefault(); e.stopPropagation()
+  }
   const inBrowse = $derived(['browse', 'project', 'label', 'search', 'settings'].includes(r.name))
 </script>
 
-<svelte:window onkeydown={keys} />
+<svelte:window onkeydown={keys} bind:innerWidth={winW} />
 
 {#if status.ready}
-  <div class="app" class:wide={ui.wide}>
-    {#if ui.wide}<aside><div class="brand">段取り</div><Sidebar /></aside>{/if}
+  <div class="app" class:wide={ui.wide} class:dragging>
+    {#if ui.wide}
+      <aside style:width="{sideW}px"><div class="brand">段取り</div><Sidebar /></aside>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div class="grip" class:on={dragging} role="separator" aria-orientation="vertical" aria-label="Resize the side list" title="Drag to resize. Double-click to reset."
+        aria-valuemin={SIDE_MIN} aria-valuemax={SIDE_MAX} aria-valuenow={sideW} tabindex="0"
+        onpointerdown={grab} onpointermove={drag} onpointerup={drop} onpointercancel={drop} ondblclick={() => setSide(SIDE_DEFAULT)} onkeydown={nudge}></div>
+    {/if}
     <main>
       {#if r.name === 'inbox'}<ProjectView id={INBOX} />
       {:else if r.name === 'today'}<TodayView />
@@ -105,6 +135,14 @@
   .app { height: 100%; display: flex; }
   main { flex: 1; min-width: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   aside { width: 17.5rem; flex: none; border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
+  /* the handle straddles the list's right edge: wider than it looks so it is easy to catch, and wider still for a finger */
+  .grip { flex: none; width: 10px; margin: 0 -5px; z-index: 5; cursor: col-resize; touch-action: none; position: relative; }
+  .grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: var(--accent); opacity: 0; transition: opacity .12s; }
+  .grip:hover::after, .grip.on::after, .grip:focus-visible::after { opacity: 1; }
+  .grip:focus-visible { outline: none; }
+  @media (pointer: coarse) { .grip { width: 22px; margin: 0 -11px; } .grip::after { left: 10px; } }
+  /* mid-drag: no text selection, and the resize cursor stays while the pointer runs ahead of the handle */
+  .dragging { cursor: col-resize; -webkit-user-select: none; user-select: none; }
   .brand { font-weight: 700; font-size: 1.15rem; padding: 1.1rem 1.1rem .4rem; }
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: color-mix(in srgb, var(--panel) 94%, transparent); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }

@@ -29,6 +29,7 @@ A single-user, Todoist-style task app for Jordan. Static site on GitHub Pages (t
 - Projects nest to any depth (`parentId`). A project page shows, in order: the trail of projects above it, its notes, its sub-projects (in order, with open-task counts through every level), then its own tasks and sections.
 - Order among siblings is priority: Move up, Move down and Move to the top in the project and sub-project menus (`nudgeProject`).
 - `description` holds a project's notes: Markdown with `#` headings and `-` lists (`notes()` in `markdown.ts`). The first line is the summary shown under the name in lists. Projects saved before this field existed read as having no notes.
+- On a wide screen the side list's right edge drags to set its width (`side`, `setSide`, `clampSide` in `ui.svelte.ts`; the handle is in `App.svelte`). The width is kept per device in `dandori.side`, held between 200 and 640 px and never more than 60% of the window. Double-click or Enter on the handle puts back the default (280 px); arrow keys nudge it.
 - The side list folds branches; the folds are kept per device in `dandori.folds`. A project with sub-projects starts folded below the top level.
 
 ## Claude's access

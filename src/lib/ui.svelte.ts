@@ -81,3 +81,20 @@ export function toggleFold(id: Id, depth: number): void {
   foldRev.n++
   try { localStorage.setItem('dandori.folds', JSON.stringify(folds)) } catch { /* private mode: lasts for this visit */ }
 }
+
+// ---- how wide the side list is on a wide screen, kept per device ------------------------------------------------------
+// Long project names get cut off at the default width, so the edge of the list can be dragged. The width is in
+// pixels and is held between a floor that still fits the icons and counts and a ceiling that leaves room for tasks.
+export const SIDE_DEFAULT = 280, SIDE_MIN = 200, SIDE_MAX = 640
+export function clampSide(w: number, windowWidth: number): number {
+  const most = Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.round(windowWidth * 0.6)))
+  return Math.round(Math.min(most, Math.max(SIDE_MIN, w)))
+}
+function loadSide(): number {
+  try { const n = Number(localStorage.getItem('dandori.side')); return n > 0 ? n : SIDE_DEFAULT } catch { return SIDE_DEFAULT }
+}
+export const side = $state({ width: loadSide() })
+export function setSide(w: number, save = true): void {
+  side.width = clampSide(w, window.innerWidth)
+  if (save) try { localStorage.setItem('dandori.side', String(side.width)) } catch { /* private mode: lasts for this visit */ }
+}
