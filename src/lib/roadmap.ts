@@ -1,8 +1,9 @@
 // The roadmap: one project drawn as a tree of tiles that flows left to right into the project itself (the goal).
 // Nothing here changes data. A tile's own sub-projects and tasks are its steps; `needs` adds links to work that lives
 // somewhere else, so one task can be a step in several trees while staying a single record.
-//   - what feeds the goal directly are branches: they can be worked in parallel
-//   - what feeds anything else is a chain: each step unlocks the next, in list order
+//   - what feeds the goal directly are branches: each gets one row, and rows can be worked in parallel
+//   - inside a branch everything is one chain, in list order: a tile's steps sit just before it, and each tile unlocks the next
+//   - a tile below the branches starts folded, so a big project reads as a few short rows; opening one spreads its steps into the row
 import type { Id, Project, Task } from './types'
 import type { Snapshot } from './store.svelte'
 
@@ -20,12 +21,19 @@ export interface Tile {
   goal: boolean
   col: number
   row: number
-  doneN: number              // finished tiles among the steps drawn under it
+  doneN: number              // finished steps inside it, through every level, drawn or folded away
   total: number
+  open: boolean              // its steps are drawn in the row
+  foldable: boolean          // it has steps, so it can be opened and folded
   places: number             // how many tiles this record has across every tree: home plus links
 }
 export interface Edge { from: string; to: string; done: boolean; locked: boolean }
-export interface Roadmap { tiles: Tile[]; edges: Edge[]; cols: number; rows: number }
+/** The stretch of a row taken by an opened tile and its steps, so the page can draw them as one group. */
+export interface Band { key: string; row: number; from: number; to: number }
+export interface Roadmap { tiles: Tile[]; edges: Edge[]; bands: Band[]; cols: number; rows: number }
+/** Is this tile opened? `depth` is 1 for a branch. */
+export type Opened = (id: Id, depth: number) => boolean
+const branchesOpen: Opened = (_id, depth) => depth <= 1
 
 const note = (t: Task) => t.content.startsWith('* ')
 export function entity(s: Snapshot, id: Id): Project | Task | undefined { return s.projectById.get(id) ?? s.byId.get(id) }
@@ -72,53 +80,76 @@ export function wouldLoop(s: Snapshot, owner: Id, id: Id): boolean {
   return reach(id)
 }
 
-export function build(s: Snapshot, goalId: Id, showDone = true): Roadmap {
-  const tiles = new Map<string, Tile>(), succ = new Map<string, string>(), pred = new Map<string, string[]>(), under = new Map<string, string[]>()
-  const join = (a: string, b: string) => { succ.set(a, b); const l = pred.get(b); if (l) l.push(a); else pred.set(b, [a]) }
-  const tile = (key: string, id: Id, owner: Id | null, parent: Id | null) => {
+export function build(s: Snapshot, goalId: Id, showDone = true, opened: Opened = branchesOpen): Roadmap {
+  const tiles = new Map<string, Tile>(), bands: Band[] = [], edges: Edge[] = []
+  if (!s.projectById.has(goalId)) return { tiles: [], edges, bands, cols: 0, rows: 0 }
+  const tile = (key: string, id: Id, owner: Id | null, parent: Id | null): Tile => {
     const e = entity(s, id)!, kind: Kind = e.type === 'project' ? 'project' : 'task'
-    tiles.set(key, { key, id, kind, title: e.type === 'project' ? e.name : e.content, color: e.type === 'project' ? e.color : null, done: !!e.completedAt,
-      state: 'locked', owner, parent, goal: id === goalId && !owner, col: 0, row: 0, doneN: 0, total: 0, places: 1 + linkOwners(s, id).length })
+    const t: Tile = { key, id, kind, title: e.type === 'project' ? e.name : e.content, color: e.type === 'project' ? e.color : null, done: !!e.completedAt,
+      state: 'locked', owner, parent, goal: id === goalId && !owner, col: 0, row: 0, doneN: 0, total: 0, open: false, foldable: false, places: 1 + linkOwners(s, id).length }
+    tiles.set(key, t)
+    return t
   }
-  // walks an item's steps; `path` holds what is above it, so a tree can never draw itself inside itself
-  const walk = (id: Id, key: string, path: Set<Id>, depth: number): string[] => {
-    const below: string[] = []
-    if (depth > 8) return below
-    const seq = [
-      ...needsOf(s, id).filter(n => !path.has(n) && (showDone || !finished(s, n))).map(n => ({ id: n, key: n + '@' + id, link: true })),
-      ...stepsOf(s, id, showDone).filter(c => !path.has(c)).map(c => ({ id: c, key: c, link: false })),
-    ]
-    seq.forEach((x, i) => {
-      tile(x.key, x.id, x.link ? id : null, id)
-      join(x.key, id === goalId || i === seq.length - 1 ? key : seq[i + 1].key)
-      below.push(x.key)
-      if (!x.link) below.push(...walk(x.id, x.key, new Set([...path, x.id]), depth + 1))
+  // what is drawn in front of an item: its links, then its own steps. `path` holds what is above it, so a tree never draws itself inside itself
+  const feeders = (id: Id, path: Set<Id>) => [
+    ...needsOf(s, id).filter(n => !path.has(n) && (showDone || !finished(s, n))).map(n => ({ id: n, key: n + '@' + id, link: true })),
+    ...stepsOf(s, id, showDone).filter(c => !path.has(c)).map(c => ({ id: c, key: c, link: false })),
+  ]
+  // every step inside an item, through every level, whether or not it is drawn: the count on a folded tile has to be honest
+  const inside = (id: Id, path: Set<Id>, depth: number): [number, number] => {
+    let done = 0, total = 0
+    if (depth > 8) return [0, 0]
+    for (const x of feeders(id, path)) {
+      total++; if (finished(s, x.id)) done++
+      if (!x.link) { const [d, n] = inside(x.id, new Set([...path, x.id]), depth + 1); done += d; total += n }
+    }
+    return [done, total]
+  }
+  // lays an item's row out as one chain: for each step, whatever is inside it (when opened), then the step itself
+  const line = (id: Id, path: Set<Id>, depth: number, out: Tile[]) => {
+    for (const x of feeders(id, path)) {
+      const t = tile(x.key, x.id, x.link ? id : null, id), start = out.length
+      if (!x.link && depth <= 8) {
+        const p = new Set([...path, x.id])
+        ;[t.doneN, t.total] = inside(x.id, p, depth)
+        t.foldable = t.total > 0
+        t.open = t.foldable && opened(x.id, depth)
+        if (t.open) line(x.id, p, depth + 1, out)
+      }
+      out.push(t)
+      if (t.open && depth > 1) bands.push({ key: t.key, row: 0, from: start, to: out.length - 1 })
+    }
+  }
+  const goal = tile(goalId, goalId, null, containerOf(s, goalId))
+  const top = new Set([goalId])
+  ;[goal.doneN, goal.total] = inside(goalId, top, 1)
+  goal.open = true
+  const rows: Tile[][] = []
+  for (const b of feeders(goalId, top)) {
+    const t = tile(b.key, b.id, b.link ? goalId : null, goalId), out: Tile[] = [], n0 = bands.length
+    if (!b.link) {
+      const p = new Set([goalId, b.id])
+      ;[t.doneN, t.total] = inside(b.id, p, 2)
+      t.foldable = t.total > 0
+      t.open = t.foldable && opened(b.id, 1)
+      if (t.open) line(b.id, p, 2, out)
+    }
+    out.push(t)
+    for (const band of bands.slice(n0)) band.row = rows.length
+    rows.push(out)
+  }
+  // columns count back from the goal, so every row ends against it on the right
+  const longest = Math.max(0, ...rows.map(r => r.length))
+  rows.forEach((r, y) => {
+    const shift = longest - r.length
+    r.forEach((t, i) => {
+      t.row = y; t.col = shift + i
+      t.state = t.done ? 'done' : i === 0 || r[i - 1].done ? 'ready' : 'locked'
+      edges.push({ from: t.key, to: i === r.length - 1 ? goalId : r[i + 1].key, done: t.done, locked: t.state === 'locked' })
     })
-    under.set(key, below)
-    return below
-  }
-  if (!s.projectById.has(goalId)) return { tiles: [], edges: [], cols: 0, rows: 0 }
-  tile(goalId, goalId, null, containerOf(s, goalId))
-  walk(goalId, goalId, new Set([goalId]), 0)
-
-  for (const t of tiles.values()) {
-    t.state = t.done ? 'done' : (pred.get(t.key) || []).every(p => tiles.get(p)!.done) ? 'ready' : 'locked'
-    const b = under.get(t.key) || []
-    t.total = b.length; t.doneN = b.filter(k => tiles.get(k)!.done).length
-  }
-  // columns: distance from the goal, so everything lines up against it on the right
-  const dist = new Map<string, number>()
-  const far = (k: string): number => { const d = dist.get(k); if (d != null) return d; const n = succ.has(k) ? 1 + far(succ.get(k)!) : 0; dist.set(k, n); return n }
-  let maxD = 0
-  for (const k of tiles.keys()) maxD = Math.max(maxD, far(k))
-  // rows: a chain stays on one row; every other thing feeding a tile gets a row of its own below
-  const row = new Map<string, number>()
-  let next = 0
-  const place = (k: string, r: number) => { row.set(k, r); (pred.get(k) || []).forEach((p, i) => place(p, i === 0 ? r : next++)) }
-  const branches = pred.get(goalId) || []
-  for (const b of branches) place(b, next++)
-  row.set(goalId, branches.length ? branches.reduce((a, b) => a + row.get(b)!, 0) / branches.length : 0)
-  for (const t of tiles.values()) { t.col = maxD - dist.get(t.key)!; t.row = row.get(t.key) ?? 0 }
-  const edges: Edge[] = [...succ].map(([from, to]) => ({ from, to, done: tiles.get(from)!.done, locked: tiles.get(from)!.state === 'locked' }))
-  return { tiles: [...tiles.values()], edges, cols: maxD + 1, rows: Math.max(1, next) }
+    for (const band of bands) if (band.row === y) { band.from += shift; band.to += shift }
+  })
+  goal.col = longest; goal.row = rows.length ? (rows.length - 1) / 2 : 0
+  goal.state = goal.done ? 'done' : rows.every(r => r[r.length - 1].done) ? 'ready' : 'locked'
+  return { tiles: [...tiles.values()], edges, bands, cols: longest + 1, rows: Math.max(1, rows.length) }
 }

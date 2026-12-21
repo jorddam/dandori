@@ -3,7 +3,7 @@
   // The same records as the list page, only drawn differently. Tiles are moved, linked, copied and deleted in place.
   import type { Id } from '../lib/types'
   import { COLORS } from '../lib/types'
-  import { ui, go, notify, roadClip } from '../lib/ui.svelte'
+  import { ui, go, notify, roadClip, roadOpen, setRoadOpen } from '../lib/ui.svelte'
   import { addNeed, addProject, addTask, canPlaceIn, completeTask, data, dropTile, placeIn, projectPath, removeNeed, setProjectDone, uncompleteTask } from '../lib/store.svelte'
   import { build, containerOf, stepsOf, wouldLoop, type Tile } from '../lib/roadmap'
   import Icon from '../components/Icon.svelte'
@@ -14,20 +14,23 @@
   const key = $derived('r:' + id)
   const showDone = $derived(ui.showDone[key] !== false)       // finished work stays on the map unless it is switched off
   const trail = $derived(project ? projectPath(id, d) : [])
-  const map = $derived(build(d, id, showDone))
+  const map = $derived(build(d, id, showDone, (x, depth) => roadOpen[x] ?? depth <= 1))
   const byKey = $derived(new Map(map.tiles.map(t => [t.key, t])))
 
   // sizes follow the room there is: tiles narrow (and grow a line taller) before the tree has to scroll sideways
   let roomW = $state(900)
   const g = $derived.by(() => {
     const far = Math.max(0, map.cols - 1), goalW = roomW < 760 ? 168 : 196
-    const px = Math.max(138, Math.min(196, far ? Math.floor((roomW - 72 - goalW) / far) : 196)), w = px - 26, tight = w < 150
-    return { px, w, h: tight ? 66 : 50, py: tight ? 88 : 74, goalW, goalH: tight ? 84 : 70, ox: 30, oy: 44, tight }
+    const px = Math.max(150, Math.min(214, far ? Math.floor((roomW - 72 - goalW) / far) : 214)), w = px - 30
+    return { px, w, h: 64, py: 96, goalW, goalH: 80, ox: 30, oy: 44 }
   })
   const box = (t: Tile) => {
     const w = t.goal ? g.goalW : g.w, h = t.goal ? g.goalH : g.h
     return { x: g.ox + t.col * g.px, y: g.oy + t.row * g.py + (g.goalH - h) / 2, w, h }
   }
+  const bandBox = (b: { row: number; from: number; to: number }) => ({ x: g.ox + b.from * g.px - 9, y: g.oy + b.row * g.py + (g.goalH - g.h) / 2 - 9, w: (b.to - b.from) * g.px + g.w + 18, h: g.h + 18 })
+  // a title that starts with a short code ("JS-1 · Study 01") shows the code as a tag, which leaves the tile's lines for the words
+  const split = (title: string) => { const m = /^([A-Z][A-Z0-9]{0,4}(?:-\d+)?)\s*[·:]\s*(.+)$/.exec(title); return m ? { code: m[1], text: m[2] } : { code: '', text: title } }
   const stageW = $derived(g.ox + Math.max(0, map.cols - 1) * g.px + g.goalW + 34)
   const stageH = $derived(g.oy + Math.max(0, map.rows - 1) * g.py + g.goalH + 30)
   const wire = (from: Tile, to: Tile) => {
@@ -123,7 +126,7 @@
   }
   function down(e: PointerEvent) {
     const target = e.target as HTMLElement
-    if (e.button !== 0 || target.closest('.ring, .bar, .plus')) return
+    if (e.button !== 0 || target.closest('.ring, .bar, .plus, .fold')) return
     const el = target.closest<HTMLElement>('[data-key]'), t = el ? byKey.get(el.dataset.key!) : undefined
     pendingDrop = null
     if (!t || t.goal) return
@@ -166,14 +169,14 @@
   function tap(e: MouseEvent) {
     if (Date.now() - lastDrag < 350) return
     const target = e.target as HTMLElement
-    if (target.closest('.ring, .bar, .plus')) return
+    if (target.closest('.ring, .bar, .plus, .fold')) return
     const el = target.closest<HTMLElement>('[data-key]')
     sel = el ? (sel === el.dataset.key ? sel : el.dataset.key!) : null
     namer = null; pendingDrop = null
   }
   function twice(e: MouseEvent) {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-key]'), t = el ? byKey.get(el.dataset.key!) : undefined
-    if (t && !(e.target as HTMLElement).closest('.ring, .bar, .plus')) open(t)
+    if (t && !(e.target as HTMLElement).closest('.ring, .bar, .plus, .fold')) open(t)
   }
   function keys(e: KeyboardEvent) {
     const el = e.target as HTMLElement
@@ -221,7 +224,7 @@
     <p class="lead">Work flows left to right into the goal. Pick a tile for its buttons; drag to move it, hold Alt while dragging to link it.</p>
     <div class="room" bind:this={roomEl} bind:clientWidth={roomW}>
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-      <div class="stage" class:tight={g.tight} bind:this={stageEl} style:width="{stageW}px" style:height="{stageH}px"
+      <div class="stage" bind:this={stageEl} style:width="{stageW}px" style:height="{stageH}px"
         onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onclick={tap} ondblclick={twice}>
         <svg width={stageW} height={stageH} aria-hidden="true">
           {#each map.edges as e (e.from)}
@@ -229,17 +232,26 @@
             {#if a && b}<path d={wire(a, b)} class:on={e.done} class:lock={e.locked} class:tog={b.goal && !e.done} />{/if}
           {/each}
         </svg>
+        {#each map.bands as band (band.key)}
+          {@const r = bandBox(band)}
+          <div class="band" style:left="{r.x}px" style:top="{r.y}px" style:width="{r.w}px" style:height="{r.h}px"></div>
+        {/each}
         {#each map.tiles as t (t.key)}
-          {@const b = box(t)}
+          {@const b = box(t)}{@const name = split(t.title)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <div class="tile {t.state}" class:goal={t.goal} class:proj={t.kind === 'project'} class:link={!!t.owner} class:sel={sel === t.key} class:lift={lifted === t.key}
             class:into={zone?.key === t.key && zone.side === 'into'} class:before={zone?.key === t.key && zone.side === 'before'} class:after={zone?.key === t.key && zone.side === 'after'}
             data-key={t.key} role="group" tabindex="0" aria-label={say(t)}
             style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px" style:--pc={t.color ? COLORS[t.color] : 'var(--dim)'}>
-            {#if t.goal}<span class="tag goal-tag">GOAL</span>{:else if t.places > 1}<span class="tag" title="One record shown on {t.places} tiles. Change any of them and all change.">LINKED ×{t.places}</span>{/if}
+            <span class="tags">
+              {#if t.goal}<span class="tag goal-tag">GOAL</span>{/if}
+              {#if name.code}<span class="tag code">{name.code}</span>{/if}
+              {#if t.places > 1}<span class="tag" title="One record shown on {t.places} tiles. Change any of them and all change.">LINKED ×{t.places}</span>{/if}
+            </span>
             <button class="ring" role="checkbox" aria-checked={t.done} aria-label="Mark {t.title} {t.done ? 'not done' : 'done'}" onclick={e => { e.stopPropagation(); toggle(t) }}>{#if t.done}<Icon name="check" size={13} />{/if}</button>
-            <span class="tt" title={t.title}>{t.title}</span>
-            {#if t.total}<span class="count">{t.doneN}/{t.total}</span>{/if}
+            <span class="tt" title={t.title}>{name.text}</span>
+            {#if t.goal && t.total}<span class="count">{t.doneN}/{t.total}</span>
+            {:else if t.foldable}<button class="count fold" aria-expanded={t.open} title={t.open ? 'Fold its steps away' : 'Show its steps in the row'} onclick={e => { e.stopPropagation(); setRoadOpen(t.id, !t.open) }}><span class="chev" class:open={t.open}>›</span>{t.doneN}/{t.total}</button>{/if}
             {#if sel === t.key && !lifted}
               <div class="bar" class:right={t.goal}>
                 <button onclick={() => open(t)} title={t.kind === 'task' ? 'Open the task' : t.goal ? 'Show as a list' : 'Open its own roadmap'}>Open</button>
@@ -295,9 +307,10 @@
     background-image: radial-gradient(var(--line) 1.1px, transparent 1.1px); background-size: 22px 22px; min-height: 14rem; }
   .stage { position: relative; -webkit-user-select: none; user-select: none; }
   svg { position: absolute; left: 0; top: 0; pointer-events: none; }
-  path { fill: none; stroke: var(--line); stroke-width: 2.5; }
-  path.tog { stroke: var(--dim); }
-  path.lock { stroke-dasharray: 3 6; }
+  path { fill: none; stroke: color-mix(in srgb, var(--dim) 75%, var(--line)); stroke-width: 2.5; }
+  path.lock { stroke: color-mix(in srgb, var(--dim) 45%, var(--line)); stroke-dasharray: 3 6; }
+  path.tog { stroke-dasharray: none; }
+  .band { position: absolute; border-radius: 16px; background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px dashed var(--line); pointer-events: none; transition: left .22s ease, top .22s ease, width .22s ease; }
   path.on { stroke: var(--ok); }
 
   .tile { position: absolute; display: flex; align-items: center; gap: .45rem; padding: 0 .5rem; background: var(--bg); border: 1.5px solid var(--line); border-radius: 11px;
@@ -306,7 +319,8 @@
   .tile.proj { border-width: 2px; border-color: color-mix(in srgb, var(--pc) 55%, var(--line)); }
   .tile.goal { border: 2px solid var(--text); border-left: 7px solid var(--pc); background: var(--raise); cursor: default; }
   .tile.link { border-style: double; border-width: 3px; }
-  .tile.locked { opacity: .5; border-style: dashed; }
+  .tile.locked { border-style: dashed; }
+  .tile.locked .tt, .tile.locked .ring { opacity: .55; }
   .tile.link.locked { border-style: double; }
   .tile.goal.locked { opacity: 1; border-style: solid; }
   .tile.ready { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -318,17 +332,23 @@
   .tile.before::before, .tile.after::after { content: ''; position: absolute; top: 1px; bottom: 1px; width: 5px; border-radius: 3px; background: var(--accent); }
   .tile.before::before { left: -12px; }
   .tile.after::after { right: -12px; }
-  .tt { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.25; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .tight .tt { -webkit-line-clamp: 3; line-clamp: 3; }
+  .tt { flex: 1; min-width: 0; overflow-wrap: break-word; hyphens: auto; font-size: .8rem; line-height: 1.25; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .proj .tt { font-weight: 650; }
   .goal .tt { font-size: .95rem; font-weight: 700; -webkit-line-clamp: 3; line-clamp: 3; }
   .ring { width: 1.35rem; height: 1.35rem; border-radius: 50%; border: 2px solid var(--dim); flex: none; display: grid; place-items: center; color: var(--bg); position: relative; }
   .ring::after { content: ''; position: absolute; inset: -.45rem; }
   .ready .ring { border-color: var(--accent); }
   .done .ring { border-color: var(--ok); background: var(--ok); }
-  .tag { position: absolute; left: .55rem; top: -.6rem; background: var(--panel); border: 1px solid var(--p3); color: var(--p3); border-radius: 4px; padding: 0 .3rem; font-size: .6rem; line-height: 1rem; letter-spacing: .05em; font-weight: 600; }
+  .tags { position: absolute; left: .5rem; top: -.6rem; display: flex; gap: .25rem; }
+  .tag.code { border-color: var(--line); color: var(--dim); }
+  .tag { background: var(--panel); border: 1px solid var(--p3); color: var(--p3); border-radius: 4px; padding: 0 .3rem; font-size: .6rem; line-height: 1rem; letter-spacing: .05em; font-weight: 600; }
   .goal-tag { background: var(--text); border-color: var(--text); color: var(--bg); }
   .count { position: absolute; right: .45rem; bottom: -.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 0 .4rem; font-size: .65rem; line-height: 1rem; color: var(--dim); }
+  button.count { display: flex; align-items: center; gap: .2rem; cursor: pointer; bottom: -.8rem; line-height: 1.15rem; }
+  button.count::after { content: ''; position: absolute; inset: -.4rem; }
+  button.count:hover { color: var(--text); border-color: var(--dim); }
+  .chev { display: inline-block; font-weight: 700; transition: transform .15s; }
+  .chev.open { transform: rotate(90deg); }
 
   .bar { position: absolute; top: -2.5rem; left: -2px; display: flex; gap: 2px; z-index: 5; background: var(--raise); border: 1px solid var(--line); border-radius: 9px; padding: 3px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: default; }

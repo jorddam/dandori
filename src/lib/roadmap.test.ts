@@ -82,6 +82,26 @@ describe('roadmap', () => {
     expect(S.data().byId.has(t)).toBe(false)
   })
 
+  it('keeps one row per branch, folds what is below a branch, and spreads an opened tile into the row', () => {
+    const goal = S.addProject({ name: 'Rows' }), area = S.addProject({ name: 'Area', parentId: goal })
+    const s1 = S.addProject({ name: 'Study 1', parentId: area }), s2 = S.addProject({ name: 'Study 2', parentId: area })
+    const t1 = S.addTask({ content: 'one', projectId: s1 }), t2 = S.addTask({ content: 'two', projectId: s2 })
+    const other = S.addTask({ content: 'other branch', projectId: goal })
+    let m = build(S.data(), goal)
+    expect(m.tiles.map(t => t.key).sort()).toEqual([area, goal, other, s1, s2].sort())   // the tasks are folded inside the studies
+    expect(m.rows).toBe(2)
+    expect(tile(goal, s1)).toMatchObject({ foldable: true, open: false, total: 1, state: 'ready' })
+    expect(tile(goal, area)).toMatchObject({ open: true, total: 4 })
+    expect(tile(goal, s2).state).toBe('locked')
+    m = build(S.data(), goal, true, () => true)
+    const k = (key: string) => m.tiles.find(t => t.key === key)!
+    expect([t1, s1, t2, s2, area].map(x => k(x).col)).toEqual([0, 1, 2, 3, 4])          // each study's task sits just before it
+    expect(new Set([t1, s1, t2, s2, area].map(x => k(x).row)).size).toBe(1)
+    expect(k(other).col).toBe(4)                                                         // rows end against the goal
+    expect(k(t2).state).toBe('locked')                                                   // nothing inside a locked tile shows as available
+    expect(m.bands.map(b => [b.key, b.from, b.to])).toEqual([[s1, 0, 1], [s2, 2, 3]])
+  })
+
   it('reads old records, which have no links, as having none', () => {
     const g = S.addProject({ name: 'Old' })
     expect(needsOf(S.data(), g)).toEqual([])

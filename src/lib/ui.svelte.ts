@@ -29,6 +29,14 @@ export const ui = $state({
   notice: '',
 })
 
+// Which roadmap tiles are opened, kept per device. A tile with no entry follows the default: branches open, the rest folded.
+function loadRoadOpen(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem('dandori.roadOpen') || '{}') } catch { return {} } }
+export const roadOpen = $state<Record<string, boolean>>(loadRoadOpen())
+export function setRoadOpen(id: Id, open: boolean) {
+  roadOpen[id] = open
+  try { localStorage.setItem('dandori.roadOpen', JSON.stringify(roadOpen)) } catch { /* private mode: lasts for this visit */ }
+}
+
 /** The tile last copied on a roadmap. Kept here, not in the page, so it can be pasted into another project's roadmap. */
 export const roadClip = $state({ id: null as Id | null })
 
