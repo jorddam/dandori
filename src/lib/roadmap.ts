@@ -54,6 +54,11 @@ export function stepsOf(s: Snapshot, id: Id, showDone = true): Id[] {
   ]
   return (s.children.get(id) || []).filter(t => !note(t) && (showDone || !t.completedAt)).map(t => t.id)
 }
+/** A title that starts with a short code ("JS-1 · Study 01") split into the code and the words, so the code can be shown as a tag. */
+export function splitCode(title: string): { code: string; text: string } {
+  const m = /^([A-Z][A-Z0-9]{0,4}(?:-\d+)?)\s*[·:]\s*(.+)$/.exec(title)
+  return m ? { code: m[1], text: m[2] } : { code: '', text: title }
+}
 /** Everything inside a project, through every level, that has been put in a day's view: [id, the day], in tree order. */
 export function viewOf(s: Snapshot, goalId: Id): [Id, string][] {
   const out: [Id, string][] = [], seen = new Set<Id>([goalId])

@@ -5,6 +5,8 @@
   import { childProjects, data, deleteProject, deleteSection, nudgeProject, nudgeSection, openCountDeep, placeProject, projectPath, projectSummary, roots, setProjectDone, updateProject, updateSection } from '../lib/store.svelte'
   import { sortable } from '../lib/sortable'
   import { notes } from '../lib/markdown'
+  import DayView from '../components/DayView.svelte'
+  import { notesFold, setNotesFold } from '../lib/ui.svelte'
   import Icon from '../components/Icon.svelte'
   import TaskTree from '../components/TaskTree.svelte'
 
@@ -23,11 +25,15 @@
   const trail = $derived(project ? projectPath(id, d) : [])
   const subs = $derived(childProjects(id, d).filter(p => p.archived === !!project?.archived))
   const text = $derived(project?.description ?? '')
-  let editing = $state(false), draft = $state(''), open = $state(false)
+  let editing = $state(false), draft = $state('')
   let notesEl: HTMLTextAreaElement | undefined = $state()
-  $effect(() => { void id; editing = false; open = false })     // another project opened
+  $effect(() => { void id; editing = false })     // another project opened
   $effect(() => { if (editing) { notesEl?.focus(); fit() } })
   const long = $derived(text.split('\n').length > 8 || text.length > 600)
+  // notes can be folded to a two-line preview so the work below starts higher on the page; only offered when there is more than that to hide
+  const foldable = $derived(text.trim().split('\n').length > 2 || text.length > 180)
+  const folded = $derived(foldable && (notesFold[id] ?? long))
+  const pickFromView = (v: string) => { if (d.byId.has(v)) ui.detail = v; else go('#/project/' + v) }
   function fit() { if (notesEl) { notesEl.style.height = 'auto'; notesEl.style.height = notesEl.scrollHeight + 2 + 'px' } }
   function editNotes() { draft = text; editing = true }
   function saveNotes() { if (project && draft !== text) updateProject(id, { description: draft }); editing = false }
@@ -90,6 +96,8 @@
   {:else}
     {#if project?.archived}<p class="banner">Archived. Its tasks are hidden from Today, Upcoming and search.</p>{/if}
 
+    <DayView {id} onpick={pickFromView} />
+
     {#if editing}
       <div class="notes edit">
         <textarea bind:this={notesEl} bind:value={draft} oninput={fit} onblur={saveNotes} rows="4" aria-label="Project notes"
@@ -97,11 +105,11 @@
         <div class="row"><span class="hint">Saved when you leave the box.</span><button class="btn" onmousedown={e => e.preventDefault()} onclick={saveNotes}>Done</button></div>
       </div>
     {:else if text.trim()}
-      <div class="notes" class:clip={long && !open}>
+      <div class="notes" class:clip={folded}>
         <!-- notes() escapes everything first, so a note can never run as HTML -->
         <div class="body">{@html notes(text)}</div>
         <div class="row">
-          {#if long}<button class="link" onclick={() => (open = !open)}>{open ? 'Show less' : 'Show all notes'}</button>{/if}
+          {#if foldable}<button class="link" aria-expanded={!folded} onclick={() => setNotesFold(id, !folded)}>{folded ? 'Show notes' : 'Hide notes'}</button>{/if}
           <span class="grow"></span><button class="link" onclick={editNotes}>Edit notes</button>
         </div>
       </div>
@@ -166,7 +174,9 @@
   .trail .sep { color: var(--dim); opacity: .6; }
   .notes { background: var(--raise); border-radius: 12px; padding: .7rem .9rem .4rem; margin: .3rem 0 .6rem; }
   .notes .body { font-size: .93rem; line-height: 1.5; overflow-wrap: anywhere; }
-  .notes.clip .body { max-height: 11rem; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+  .notes.clip { padding-bottom: .1rem; }
+  .notes.clip .body { max-height: 3em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+  .notes.clip .row { min-height: 1.9rem; }
   .notes .body :global(h4) { font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin: .8rem 0 .2rem; font-weight: 600; }
   .notes .body :global(h4:first-child) { margin-top: 0; }
   .notes .body :global(p) { margin: .15rem 0; }

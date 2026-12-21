@@ -29,6 +29,14 @@ export const ui = $state({
   notice: '',
 })
 
+// Project notes folded down to a two-line preview, kept per device. A project with no entry follows the default: long notes start folded.
+function loadNotesFold(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem('dandori.notesFold') || '{}') } catch { return {} } }
+export const notesFold = $state<Record<string, boolean>>(loadNotesFold())
+export function setNotesFold(id: Id, folded: boolean) {
+  notesFold[id] = folded
+  try { localStorage.setItem('dandori.notesFold', JSON.stringify(notesFold)) } catch { /* private mode: lasts for this visit */ }
+}
+
 // Which roadmap tiles are opened, kept per device. A tile with no entry follows the default: branches open, the rest folded.
 function loadRoadOpen(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem('dandori.roadOpen') || '{}') } catch { return {} } }
 export const roadOpen = $state<Record<string, boolean>>(loadRoadOpen())
