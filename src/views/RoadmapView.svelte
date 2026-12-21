@@ -4,8 +4,10 @@
   import type { Id } from '../lib/types'
   import { COLORS } from '../lib/types'
   import { ui, go, notify, roadClip, roadOpen, setRoadOpen } from '../lib/ui.svelte'
-  import { addNeed, addProject, addTask, canPlaceIn, completeTask, data, dropTile, placeIn, projectPath, removeNeed, setProjectDone, uncompleteTask } from '../lib/store.svelte'
-  import { build, containerOf, stepsOf, wouldLoop, type Tile } from '../lib/roadmap'
+  import { addNeed, addProject, addTask, canPlaceIn, completeTask, data, dropTile, placeIn, projectPath, removeNeed, setProjectDone, setView, uncompleteTask } from '../lib/store.svelte'
+  import { build, containerOf, entity, stepsOf, viewOf, wouldLoop, type Tile } from '../lib/roadmap'
+  import { formatDate, today } from '../lib/dates'
+  import { tick } from 'svelte'
   import Icon from '../components/Icon.svelte'
 
   let { id }: { id: string } = $props()
@@ -36,6 +38,41 @@
   const wire = (from: Tile, to: Tile) => {
     const a = box(from), b = box(to), x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2
     return `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`
+  }
+
+  // ---- today's view: a short list of what is in front of Jordan today, picked from anywhere inside this project -------------
+  // It is a mark on the record (`viewOn`, the day it was picked), so it follows him between devices. A new day starts empty;
+  // what was picked before is offered back in one press, because this work runs for days and is not a daily to-do.
+  let day = $state(today())
+  $effect(() => { const t = setInterval(() => { const n = today(); if (n !== day) day = n }, 60_000); return () => clearInterval(t) })
+  const marked = $derived(viewOf(d, id))
+  const viewNow = $derived(marked.filter(m => m[1] === day).map(m => m[0]))
+  const viewOld = $derived(marked.filter(m => m[1] !== day))
+  const oldDay = $derived(viewOld.length ? viewOld.map(m => m[1]).sort().at(-1)! : '')
+  const inView = $derived(new Set(viewNow))
+  // a folded tile shows a dot when something picked for today is inside it
+  const holdsView = $derived.by(() => {
+    const out = new Set<Id>()
+    for (const v of viewNow) for (let c = containerOf(d, v), n = 0; c && c !== id && n < 20; c = containerOf(d, c), n++) out.add(c)
+    return out
+  })
+  const chip = (v: Id) => {
+    const e = entity(d, v)!, home = containerOf(d, v), he = home && home !== id ? entity(d, home) : undefined
+    const full = e.type === 'project' ? e.name : e.content
+    return { id: v, done: !!e.completedAt, kind: e.type === 'project' ? 'project' as const : 'task' as const, ...split(full), full, where: he ? split(he.type === 'project' ? he.name : he.content) : null }
+  }
+  const chips = $derived(viewNow.map(chip))
+  function tickChip(c: { id: Id; done: boolean; kind: 'project' | 'task' }) {
+    if (c.kind === 'project') setProjectDone(c.id, !c.done)
+    else if (c.done) uncompleteTask(c.id)
+    else completeTask(c.id)
+  }
+  /** Shows where a picked item sits: opens whatever it is folded inside, picks its tile and brings it on screen. */
+  async function reveal(v: Id) {
+    for (let c = containerOf(d, v), n = 0; c && c !== id && n < 20; c = containerOf(d, c), n++) if (!byKey.get(c)?.open) setRoadOpen(c, true)
+    sel = v; namer = null
+    await tick()
+    setTimeout(() => stageEl?.querySelector(`[data-key="${CSS.escape(v)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }), 240)
   }
 
   let sel = $state<string | null>(null)
@@ -221,7 +258,34 @@
   {#if !project}
     <div class="empty"><b>This project is gone</b>It was deleted. <a href="#/inbox">Go to the Inbox</a></div>
   {:else}
-    <p class="lead">Work flows left to right into the goal. Pick a tile for its buttons; drag to move it, hold Alt while dragging to link it.</p>
+    <section class="view" aria-label="Today's view">
+      <div class="vhead">
+        <h2>Today's view</h2>
+        {#if chips.length}<span class="n">{chips.filter(c => c.done).length}/{chips.length}</span>{/if}
+        <span class="grow"></span>
+        {#if viewOld.length}
+          <button class="mini" onclick={() => setView(viewOld.map(m => m[0]), day)} title="Put them back in today's view">Carry over {viewOld.length} from {formatDate(oldDay, day).replace('Yesterday', 'yesterday')}</button>
+          <button class="mini dim" onclick={() => setView(viewOld.map(m => m[0]), null)} title="Leave them out. Nothing is deleted">Dismiss</button>
+        {/if}
+        {#if chips.length}<button class="mini dim" onclick={() => setView(viewNow, null)} title="Empty today's view. Nothing is deleted">Clear</button>{/if}
+      </div>
+      {#if chips.length}
+        <ul class="chips">
+          {#each chips as c (c.id)}
+            <li class:done={c.done} class:on={sel === c.id}>
+              <button class="ring" role="checkbox" aria-checked={c.done} aria-label="Mark {c.full} {c.done ? 'not done' : 'done'}" onclick={() => tickChip(c)}>{#if c.done}<Icon name="check" size={12} />{/if}</button>
+              <button class="name" onclick={() => reveal(c.id)} title="{c.full}. Show it on the map">
+                <span class="t">{c.text}</span>
+                {#if c.code || c.where}<span class="w">{c.code}{c.code && c.where ? ' · ' : ''}{c.where ? c.where.code || c.where.text : ''}</span>{/if}
+              </button>
+              <button class="x" aria-label="Take {c.full} out of today's view" title="Take out of today's view" onclick={() => setView([c.id], null)}>×</button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="vempty">Nothing picked for today. Pick a tile on the map and press <b>+ Today</b>.</p>
+      {/if}
+    </section>
     <div class="room" bind:this={roomEl} bind:clientWidth={roomW}>
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
       <div class="stage" bind:this={stageEl} style:width="{stageW}px" style:height="{stageH}px"
@@ -239,13 +303,14 @@
         {#each map.tiles as t (t.key)}
           {@const b = box(t)}{@const name = split(t.title)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <div class="tile {t.state}" class:goal={t.goal} class:proj={t.kind === 'project'} class:link={!!t.owner} class:sel={sel === t.key} class:lift={lifted === t.key}
+          <div class="tile {t.state}" class:goal={t.goal} class:proj={t.kind === 'project'} class:link={!!t.owner} class:inview={inView.has(t.id)} class:sel={sel === t.key} class:lift={lifted === t.key}
             class:into={zone?.key === t.key && zone.side === 'into'} class:before={zone?.key === t.key && zone.side === 'before'} class:after={zone?.key === t.key && zone.side === 'after'}
             data-key={t.key} role="group" tabindex="0" aria-label={say(t)}
             style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px" style:--pc={t.color ? COLORS[t.color] : 'var(--dim)'}>
             <span class="tags">
               {#if t.goal}<span class="tag goal-tag">GOAL</span>{/if}
               {#if name.code}<span class="tag code">{name.code}</span>{/if}
+              {#if inView.has(t.id)}<span class="tag day">TODAY</span>{:else if !t.open && holdsView.has(t.id)}<span class="tag day" title="Something inside is in today's view">●</span>{/if}
               {#if t.places > 1}<span class="tag" title="One record shown on {t.places} tiles. Change any of them and all change.">LINKED ×{t.places}</span>{/if}
             </span>
             <button class="ring" role="checkbox" aria-checked={t.done} aria-label="Mark {t.title} {t.done ? 'not done' : 'done'}" onclick={e => { e.stopPropagation(); toggle(t) }}>{#if t.done}<Icon name="check" size={13} />{/if}</button>
@@ -257,6 +322,7 @@
                 <button onclick={() => open(t)} title={t.kind === 'task' ? 'Open the task' : t.goal ? 'Show as a list' : 'Open its own roadmap'}>Open</button>
                 <button onclick={() => copy(t)} title="Copy this tile (Ctrl+C)">Copy</button>
                 <button onclick={() => paste(t)} disabled={!clip || clip === (t.owner ?? t.id)} title={clip ? `Link “${clipName}” in front of this: one record, shown in both places (Ctrl+V)` : 'Copy a tile first'}>Paste</button>
+                {#if !t.goal}<button class="dayb" onclick={() => setView([t.id], inView.has(t.id) ? null : day)} title={inView.has(t.id) ? "Take out of today's view" : "Keep in today's view. Not a due date"}>{inView.has(t.id) ? '− Today' : '+ Today'}</button>{/if}
                 {#if !t.goal}<button class="del" onclick={() => remove(t)} title={t.owner ? 'Remove this link. The task itself stays where it lives' : t.places > 1 ? 'Remove this tile. The task moves to where it is still linked' : 'Delete it for good: this is its last tile'}>Delete</button>{/if}
               </div>
               {#if !t.owner}
@@ -295,7 +361,7 @@
 {/if}
 
 <style>
-  .road { max-width: none; }
+  .road { max-width: none; --day: #b79cf2; }  /* today's view has its own colour: yellow already means available, blue means picked */
   header .dot { width: .85rem; height: .85rem; margin-right: .2rem; }
   header .btn { min-height: 2.1rem; padding: 0 .8rem; text-decoration: none; color: var(--text); font-size: .9rem; }
   .trail { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: .85rem; margin: -.2rem 0 .4rem; }
@@ -303,6 +369,30 @@
   .trail a:hover { color: var(--accent); }
   .trail .sep { color: var(--dim); opacity: .6; }
   .lead { color: var(--dim); font-size: .85rem; margin: .1rem 0 .6rem; }
+  .view { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: .55rem .7rem .65rem; margin-bottom: .6rem; }
+  .vhead { display: flex; align-items: center; gap: .5rem; min-height: 1.7rem; }
+  .vhead h2 { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--day); margin: 0; font-weight: 700; }
+  .vhead .n { font-size: .75rem; color: var(--dim); }
+  .vhead .grow { flex: 1; }
+  .mini { font-size: .78rem; padding: .2rem .6rem; border-radius: 99px; border: 1px solid var(--day); color: var(--day); white-space: nowrap; }
+  .mini.dim { border-color: var(--line); color: var(--dim); }
+  .mini:hover { background: var(--raise); color: var(--text); }
+  .vempty { color: var(--dim); font-size: .85rem; margin: .25rem 0 0; }
+  .chips { list-style: none; margin: .45rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .45rem; }
+  .chips li { display: flex; align-items: center; gap: .45rem; max-width: 19rem; background: var(--bg); border: 1.5px solid var(--day); border-radius: 11px; padding: .3rem .35rem .3rem .5rem; }
+  .chips li.on { outline: 2px solid var(--p3); outline-offset: 1px; }
+  .chips li.done { border-color: var(--ok); }
+  .chips li.done .t { color: var(--dim); text-decoration: line-through; }
+  .chips .ring { border-color: var(--day); }
+  .chips .name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; text-align: left; }
+  .chips .t { font-size: .84rem; font-weight: 550; line-height: 1.25; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips .w { font-size: .68rem; color: var(--dim); max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips .x { width: 1.5rem; height: 1.5rem; border-radius: 50%; color: var(--dim); font-size: 1.05rem; line-height: 1; flex: none; }
+  .chips .x:hover { background: var(--raise); color: var(--text); }
+  .tile.inview { box-shadow: 0 0 0 3px color-mix(in srgb, var(--day) 45%, transparent); border-color: var(--day); border-style: solid; }
+  .stage .tile.inview .tt, .stage .tile.inview .ring { opacity: 1; }
+  .tag.day { border-color: var(--day); color: var(--bg); background: var(--day); }
+  .bar .dayb { color: var(--day); }
   .room { overflow: auto; border: 1px solid var(--line); border-radius: 14px; background-color: var(--panel);
     background-image: radial-gradient(var(--line) 1.1px, transparent 1.1px); background-size: 22px 22px; min-height: 14rem; }
   .stage { position: relative; -webkit-user-select: none; user-select: none; }

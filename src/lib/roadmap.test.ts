@@ -1,7 +1,7 @@
 // The roadmap model and the store actions behind its tiles, run against the in-memory store.
 import { beforeAll, describe, expect, it } from 'vitest'
 import * as S from './store.svelte'
-import { build, linkOwners, needsOf, wouldLoop } from './roadmap'
+import { build, linkOwners, needsOf, viewOf, wouldLoop } from './roadmap'
 
 beforeAll(async () => { await S.boot() })
 const tile = (goal: string, key: string) => build(S.data(), goal).tiles.find(t => t.key === key)!
@@ -100,6 +100,22 @@ describe('roadmap', () => {
     expect(k(other).col).toBe(4)                                                         // rows end against the goal
     expect(k(t2).state).toBe('locked')                                                   // nothing inside a locked tile shows as available
     expect(m.bands.map(b => [b.key, b.from, b.to])).toEqual([[s1, 0, 1], [s2, 2, 3]])
+  })
+
+  it("keeps a day's view: marks from every level under the project, and nothing from outside it", () => {
+    const goal = S.addProject({ name: 'View' }), area = S.addProject({ name: 'Area', parentId: goal }), study = S.addProject({ name: 'Study', parentId: area })
+    const deep = S.addTask({ content: 'deep', projectId: study }), kid = S.addTask({ content: 'kid', parentId: deep })
+    const near = S.addTask({ content: 'near', projectId: goal })
+    const outside = S.addTask({ content: 'outside', projectId: S.addProject({ name: 'Elsewhere' }) })
+    expect(viewOf(S.data(), goal)).toEqual([])
+    S.setView([kid, near, study, outside], '2026-12-21')
+    expect(viewOf(S.data(), goal).map(v => v[0]).sort()).toEqual([kid, near, study].sort())
+    expect(viewOf(S.data(), area).map(v => v[0]).sort()).toEqual([kid, study].sort())       // a narrower roadmap shows only its own
+    expect(S.data().byId.get(near)!.due ?? null).toBeNull()                                 // a mark, not a due date
+    S.setView([near], '2026-12-22')
+    expect(viewOf(S.data(), goal).filter(v => v[1] === '2026-12-22').map(v => v[0])).toEqual([near])
+    S.setView([kid, study], null)
+    expect(viewOf(S.data(), goal).map(v => v[0])).toEqual([near])
   })
 
   it('reads old records, which have no links, as having none', () => {

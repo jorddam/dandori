@@ -370,6 +370,12 @@ export function addNeed(ownerId: Id, id: Id, beforeId: Id | null = null): boolea
   commit([set(e, ownerId, { needs: list })], 'Linked')
   return true
 }
+/** Puts items in the roadmap's view for a day, or takes them out (day = null). Only a mark: no dates or order change. */
+export function setView(ids: Id[], day: string | null): void {
+  const changes: Change[] = []
+  for (const id of ids) { const e = kindOf(snap, id); if (e && (ents.get(id) as { viewOn?: string | null }).viewOn !== day) changes.push(set(e, id, { viewOn: day })) }
+  commit(changes, day ? "Added to today's view" : "Removed from today's view")
+}
 export function removeNeed(ownerId: Id, id: Id): void {
   const e = kindOf(snap, ownerId)
   if (e && needsOf(snap, ownerId).includes(id)) commit([set(e, ownerId, { needs: needsOf(snap, ownerId).filter(x => x !== id) })], 'Link removed')

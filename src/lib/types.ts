@@ -36,12 +36,14 @@ export interface Task extends Base {
   completedAt: number | null
   createdAt: number
   collapsed: boolean
+  viewOn?: string | null    // the day (YYYY-MM-DD) it was put in the roadmap's "Today's view"; not a due date, and nothing else reads it
   needs?: Id[]              // roadmap links: tasks or projects from elsewhere that have to be done first. Records saved before this field read as having none
 }
 export interface Project extends Base {
   type: 'project'; name: string; color: string; parentId: Id | null; order: string; favorite: boolean; archived: boolean; createdAt: number
   completedAt?: number | null // when it was marked done; a done project stays where it is, only drawn as finished
   description: string        // notes shown at the top of the project page; its first line is the summary shown in lists
+  viewOn?: string | null     // the day it was put in the roadmap's "Today's view", as on a task
   needs?: Id[]               // roadmap links, as on a task
 }
 export interface Section extends Base { type: 'section'; name: string; projectId: Id; order: string; collapsed: boolean }

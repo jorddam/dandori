@@ -54,6 +54,22 @@ export function stepsOf(s: Snapshot, id: Id, showDone = true): Id[] {
   ]
   return (s.children.get(id) || []).filter(t => !note(t) && (showDone || !t.completedAt)).map(t => t.id)
 }
+/** Everything inside a project, through every level, that has been put in a day's view: [id, the day], in tree order. */
+export function viewOf(s: Snapshot, goalId: Id): [Id, string][] {
+  const out: [Id, string][] = [], seen = new Set<Id>([goalId])
+  const walk = (id: Id, depth: number) => {
+    if (depth > 12) return
+    for (const c of stepsOf(s, id)) {
+      if (seen.has(c)) continue
+      seen.add(c)
+      const day = entity(s, c)?.viewOn
+      if (day) out.push([c, day])
+      walk(c, depth + 1)
+    }
+  }
+  walk(goalId, 0)
+  return out
+}
 /** Where an item lives: its parent task, else its project; for a project, the project above it. */
 export function containerOf(s: Snapshot, id: Id): Id | null {
   const t = s.byId.get(id)
